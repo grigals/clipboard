@@ -14,7 +14,9 @@ Open an issue with your Windows version, the PasteHistory version (Settings › 
 2. Build and test with the usual Rust toolchain for Windows:
 
    ```
-   cargo build --locked
+   cd app
+   cargo fmt --check
+   cargo clippy --locked --all-targets -- -D warnings
    cargo test --locked
    ```
 
@@ -24,12 +26,14 @@ Open an issue with your Windows version, the PasteHistory version (Settings › 
 
 | File | Job |
 | --- | --- |
-| `src/clipboard.rs` | Reading and writing the Windows clipboard |
-| `src/store.rs`, `src/sql.rs` | The clip database |
-| `src/win.rs` | Windows: shortcuts, tray, pasting, glass |
-| `src/library.rs`, `src/popup.rs`, `src/settings.rs`, `src/traymenu.rs` | The screens |
-| `src/theme.rs` | Colours, icons and shared controls |
-| `src/install.rs`, `src/setup.rs`, `src/update.rs` | Setup and updates |
+| `app/src/engine/store.rs`, `sql.rs` | The clip database |
+| `app/src/engine/listing.rs`, `categories.rs` | Search, filters and the order of the categories |
+| `app/src/engine/config.rs`, `settings_file.rs` | Settings |
+| `app/src/engine/clipboard.rs`, `update.rs` | The Windows clipboard, updates |
+| `app/src/win.rs` | Windows: shortcuts, tray, pasting, glass |
+| `app/src/ui/` | The screens |
+| `app/src/ui.rs` | Colours, icons and shared controls |
+| `app/src/install.rs` | Installing and removing |
 
 After changing dependencies, run `python scripts/licenses.py` to renew [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
 

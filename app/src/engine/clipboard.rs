@@ -1,6 +1,6 @@
 //! Reading from and writing to the Windows clipboard.
 
-use crate::store::Content;
+use crate::engine::store::Content;
 use crate::win::w;
 use std::ptr::null_mut;
 use windows_sys::Win32::Foundation::{GlobalFree, HANDLE, HWND};
@@ -10,10 +10,14 @@ use windows_sys::Win32::System::Ole::{CF_DIB, CF_HDROP, CF_UNICODETEXT};
 use windows_sys::Win32::UI::Shell::DragQueryFileW;
 
 const ORIGIN: &str = "PasteHistory.Origin";
-const PRIVATE: [&str; 2] = ["ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore"];
+const PRIVATE: [&str; 2] = [
+    "ExcludeClipboardContentFromMonitorProcessing",
+    "Clipboard Viewer Ignore",
+];
 const HISTORY_FLAG: &str = "CanIncludeInClipboardHistory";
 
 fn format_id(name: &str) -> u32 {
+    // SAFETY: the name ends with NUL and outlives the call.
     unsafe { RegisterClipboardFormatW(w(name).as_ptr()) }
 }
 
@@ -23,6 +27,7 @@ impl Open {
     fn new(owner: HWND) -> Option<Open> {
         // Another program may be holding it for a moment.
         for _ in 0..20 {
+            // SAFETY: no pointers besides the owner window, which may be null.
             if unsafe { OpenClipboard(owner) } != 0 {
                 return Some(Open);
             }
@@ -33,15 +38,18 @@ impl Open {
 }
 impl Drop for Open {
     fn drop(&mut self) {
+        // SAFETY: this value exists only while the clipboard is open.
         unsafe { CloseClipboard() };
     }
 }
 
 fn has(format: u32) -> bool {
+    // SAFETY: plain call without pointers.
     unsafe { IsClipboardFormatAvailable(format) != 0 }
 }
 
 fn bytes(format: u32) -> Option<Vec<u8>> {
+    // SAFETY: the clipboard is open, so the block stays valid; it is locked while its full size is copied.
     unsafe {
         let h = GetClipboardData(format);
         if h.is_null() {
@@ -59,7 +67,11 @@ fn bytes(format: u32) -> Option<Vec<u8>> {
 }
 
 fn utf16(b: &[u8]) -> String {
-    let u: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+    let u: Vec<u16> = b
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .take_while(|&c| c != 0)
+        .collect();
     String::from_utf16_lossy(&u)
 }
 
@@ -109,6 +121,7 @@ pub fn read(owner: HWND, want: &Wanted) -> Option<Raw> {
         if !want.files {
             return None;
         }
+        // SAFETY: the clipboard is open, and each buffer is as long as the call is told.
         unsafe {
             let h = GetClipboardData(CF_HDROP as u32);
             if !h.is_null() {
@@ -121,7 +134,10 @@ pub fn read(owner: HWND, want: &Wanted) -> Option<Raw> {
                 }
             }
         }
-        return (!content.files.is_empty()).then_some(Raw { content, picture: None });
+        return (!content.files.is_empty()).then_some(Raw {
+            content,
+            picture: None,
+        });
     }
     if has(CF_UNICODETEXT as u32) {
         if let Some(b) = bytes(CF_UNICODETEXT as u32) {
@@ -133,19 +149,35 @@ pub fn read(owner: HWND, want: &Wanted) -> Option<Raw> {
             }
             content.html = bytes(format_id("HTML Format")).map(until_nul);
             content.rtf = bytes(format_id("Rich Text Format")).map(until_nul);
-            return Some(Raw { content, picture: None });
+            return Some(Raw {
+                content,
+                picture: None,
+            });
         }
     }
     if want.images {
         let png = format_id("PNG");
-        let picture = if has(png) { bytes(png).map(Picture::Png) } else { None }.or_else(|| has(CF_DIB as u32).then(|| bytes(CF_DIB as u32)).flatten().map(Picture::Dib));
+        let picture = if has(png) {
+            bytes(png).map(Picture::Png)
+        } else {
+            None
+        }
+        .or_else(|| {
+            has(CF_DIB as u32)
+                .then(|| bytes(CF_DIB as u32))
+                .flatten()
+                .map(Picture::Dib)
+        });
         if let Some(p) = picture {
             let n = match &p {
                 Picture::Png(b) | Picture::Dib(b) => b.len(),
             };
             // An uncompressed picture is several times its PNG.
             if n <= want.max_image * 8 {
-                return Some(Raw { content: Content::default(), picture: Some(p) });
+                return Some(Raw {
+                    content: Content::default(),
+                    picture: Some(p),
+                });
             }
         }
     }
@@ -154,9 +186,13 @@ pub fn read(owner: HWND, want: &Wanted) -> Option<Raw> {
 
 pub fn to_png(p: Picture) -> Option<Vec<u8>> {
     match p {
-        Picture::Png(b) => image::load_from_memory_with_format(&b, image::ImageFormat::Png).ok().map(|_| b),
+        Picture::Png(b) => image::load_from_memory_with_format(&b, image::ImageFormat::Png)
+            .ok()
+            .map(|_| b),
         Picture::Dib(b) => {
-            let dec = image::codecs::bmp::BmpDecoder::new_without_file_header(std::io::Cursor::new(b)).ok()?;
+            let dec =
+                image::codecs::bmp::BmpDecoder::new_without_file_header(std::io::Cursor::new(b))
+                    .ok()?;
             let img = image::DynamicImage::from_decoder(dec).ok()?;
             let mut out = std::io::Cursor::new(Vec::new());
             img.write_to(&mut out, image::ImageFormat::Png).ok()?;
@@ -188,6 +224,7 @@ pub fn to_dib(png: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn put(format: u32, data: &[u8]) -> bool {
+    // SAFETY: the block is as large as the copy, is locked meanwhile, and is freed only if Windows did not take it.
     unsafe {
         let h = GlobalAlloc(GMEM_MOVEABLE, data.len().max(1));
         if h.is_null() {
@@ -227,7 +264,10 @@ pub fn drop_files(files: &[String]) -> Vec<u8> {
 /// Puts a clip back. `plain` leaves the formatting out.
 pub fn write(owner: HWND, c: &Content, plain: bool) -> bool {
     let dib = c.png.as_deref().and_then(to_dib);
-    let Some(_open) = Open::new(owner) else { return false };
+    let Some(_open) = Open::new(owner) else {
+        return false;
+    };
+    // SAFETY: the clipboard is open.
     unsafe { EmptyClipboard() };
     put(format_id(ORIGIN), &[1]);
     if let Some(png) = &c.png {
@@ -247,7 +287,10 @@ pub fn write(owner: HWND, c: &Content, plain: bool) -> bool {
             }
         }
     }
-    put(CF_UNICODETEXT as u32, &wide_bytes(&c.text.replace("\r\n", "\n").replace('\n', "\r\n")))
+    put(
+        CF_UNICODETEXT as u32,
+        &wide_bytes(&c.text.replace("\r\n", "\n").replace('\n', "\r\n")),
+    )
 }
 
 /// The text on the clipboard right now.
@@ -264,8 +307,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn picture_survives_the_round_trip() {
-        let img = image::RgbaImage::from_fn(7, 5, |x, y| image::Rgba([x as u8 * 30, y as u8 * 50, 90, 255]));
+    fn a_picture_survives_the_round_trip() {
+        let img = image::RgbaImage::from_fn(7, 5, |x, y| {
+            image::Rgba([x as u8 * 30, y as u8 * 50, 90, 255])
+        });
         let mut out = std::io::Cursor::new(Vec::new());
         img.write_to(&mut out, image::ImageFormat::Png).unwrap();
         let dib = to_dib(out.get_ref()).unwrap();
@@ -277,7 +322,7 @@ mod tests {
     }
 
     #[test]
-    fn file_list_layout() {
+    fn copied_files_are_laid_out_as_windows_expects() {
         let v = drop_files(&["C:\\a".into(), "D:\\b".into()]);
         assert_eq!(&v[..4], &20u32.to_le_bytes());
         assert_eq!(utf16(&v[20..]), "C:\\a");

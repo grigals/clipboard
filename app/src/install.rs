@@ -6,6 +6,14 @@ use std::path::{Path, PathBuf};
 
 const UNINSTALL_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PasteHistory";
 const EXE: &str = "PasteHistory.exe";
+/// Installed beside the program.
+const LICENCES: [(&str, &str); 2] = [
+    ("LICENSE.txt", include_str!("../../LICENSE")),
+    (
+        "THIRD-PARTY-LICENSES.txt",
+        include_str!("../../THIRD-PARTY-LICENSES.txt"),
+    ),
+];
 
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -15,14 +23,19 @@ pub struct Options {
 }
 
 pub fn install_dir() -> PathBuf {
-    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_else(|| ".".into())).join("Programs").join("PasteHistory")
+    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_else(|| ".".into()))
+        .join("Programs")
+        .join("PasteHistory")
 }
 
 fn folder(var: &str, rest: &str) -> PathBuf {
     PathBuf::from(std::env::var_os(var).unwrap_or_default()).join(rest)
 }
 fn start_menu_link() -> PathBuf {
-    folder("APPDATA", "Microsoft\\Windows\\Start Menu\\Programs\\PasteHistory.lnk")
+    folder(
+        "APPDATA",
+        "Microsoft\\Windows\\Start Menu\\Programs\\PasteHistory.lnk",
+    )
 }
 fn desktop_link() -> PathBuf {
     // The desktop may have been moved (OneDrive), so Windows is asked first.
@@ -31,7 +44,10 @@ fn desktop_link() -> PathBuf {
         "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Folders",
         "Desktop",
     );
-    moved.map(PathBuf::from).unwrap_or_else(|| folder("USERPROFILE", "Desktop")).join("PasteHistory.lnk")
+    moved
+        .map(PathBuf::from)
+        .unwrap_or_else(|| folder("USERPROFILE", "Desktop"))
+        .join("PasteHistory.lnk")
 }
 
 /// Was an earlier version installed here?
@@ -50,7 +66,11 @@ fn autostart_on() -> bool {
 
 /// What an update keeps: the choices made the first time.
 pub fn kept_options() -> Options {
-    Options { desktop: desktop_link().exists(), autostart: autostart_on(), launch: true }
+    Options {
+        desktop: desktop_link().exists(),
+        autostart: autostart_on(),
+        launch: true,
+    }
 }
 
 /// Copies the program. A running old copy can be renamed but not overwritten, so it steps aside.
@@ -78,9 +98,10 @@ pub fn copy_program(from: &Path, dir: &Path) -> Result<PathBuf, String> {
 }
 
 fn shortcut(link: &Path, target: &Path) -> Result<(), String> {
-    use windows::core::{Interface, HSTRING};
     use windows::Win32::System::Com::*;
     use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+    use windows::core::{HSTRING, Interface};
+    // SAFETY: COM is started on this thread, and the objects are released before it ends.
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let run = || -> windows::core::Result<()> {
@@ -98,17 +119,25 @@ fn shortcut(link: &Path, target: &Path) -> Result<(), String> {
 }
 
 fn register(exe: &Path) {
-    let kb = std::fs::metadata(exe).map(|m| (m.len() / 1024) as u32).unwrap_or(0);
+    let kb = std::fs::metadata(exe)
+        .map(|m| (m.len() / 1024) as u32)
+        .unwrap_or(0);
     let exe_s = exe.display().to_string();
-    let dir = exe.parent().map(|p| p.display().to_string()).unwrap_or_default();
+    let dir = exe
+        .parent()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
     for (n, v) in [
         ("DisplayName", "PasteHistory".to_string()),
-        ("DisplayVersion", crate::update::VERSION.to_string()),
+        ("DisplayVersion", crate::engine::update::VERSION.to_string()),
         ("DisplayIcon", exe_s.clone()),
         ("Publisher", "PasteHistory".to_string()),
         ("InstallLocation", dir),
         ("UninstallString", format!("\"{exe_s}\" --uninstall")),
-        ("QuietUninstallString", format!("\"{exe_s}\" --uninstall --silent")),
+        (
+            "QuietUninstallString",
+            format!("\"{exe_s}\" --uninstall --silent"),
+        ),
     ] {
         win::write_string(UNINSTALL_KEY, n, &v);
     }
@@ -123,6 +152,10 @@ pub fn install(o: &Options) -> Result<PathBuf, String> {
     }
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     let exe = copy_program(&me, &install_dir())?;
+    for (name, text) in LICENCES {
+        std::fs::write(install_dir().join(name), text)
+            .map_err(|e| format!("Couldn't copy the licences: {e}"))?;
+    }
     if let Some(d) = start_menu_link().parent() {
         let _ = std::fs::create_dir_all(d);
     }
@@ -140,10 +173,11 @@ pub fn install(o: &Options) -> Result<PathBuf, String> {
 
 /// Keeps the switch in Settings true to what the setup did.
 fn remember_autostart() {
-    let p = crate::config::config_path();
-    if let Ok(mut c) = crate::config::Config::load(&p) {
+    let p = crate::engine::config::config_path();
+    let mut file = crate::engine::settings_file::SettingsFile::new(p);
+    if let Ok(mut c) = file.load() {
         c.general.start_with_windows = true;
-        let _ = c.save(&p);
+        let _ = file.save(&c);
     }
 }
 
@@ -153,14 +187,25 @@ pub fn launch(exe: &Path) {
 
 /// Deletes only files PasteHistory itself made; the folders go only when that leaves them empty.
 pub fn remove_data(dir: &Path) {
-    for f in ["config.toml", "config.toml.tmp", "clips.db", "clips.db-wal", "clips.db-shm"] {
+    for f in [
+        "config.json",
+        "config.json.tmp",
+        "config.toml",
+        "config.toml.tmp",
+        "error.txt",
+        "clips.db",
+        "clips.db-wal",
+        "clips.db-shm",
+    ] {
         let _ = std::fs::remove_file(dir.join(f));
     }
+    crate::crash::remove_all(dir);
     let up = dir.join("updates");
     if let Ok(list) = std::fs::read_dir(&up) {
         for e in list.flatten() {
             let n = e.file_name().to_string_lossy().to_string();
-            if n == "download.part" || (n.starts_with("PasteHistory-Setup-") && n.ends_with(".exe")) {
+            if n == "download.part" || (n.starts_with("PasteHistory-Setup-") && n.ends_with(".exe"))
+            {
                 let _ = std::fs::remove_file(e.path());
             }
         }
@@ -178,7 +223,7 @@ pub fn uninstall(delete_clips: bool) -> Result<(), String> {
     win::autostart(false);
     win::delete_key(UNINSTALL_KEY);
     if delete_clips {
-        remove_data(&crate::config::data_dir());
+        remove_data(&crate::engine::config::data_dir());
     }
     Ok(())
 }
@@ -187,13 +232,26 @@ pub fn uninstall(delete_clips: bool) -> Result<(), String> {
 pub fn remove_self() {
     use std::os::windows::process::CommandExt;
     let dir = install_dir();
-    let Ok(me) = std::env::current_exe() else { return };
+    let Ok(me) = std::env::current_exe() else {
+        return;
+    };
     if me.parent().and_then(|p| p.canonicalize().ok()) != dir.canonicalize().ok() {
         return;
     }
+    for (name, _) in LICENCES {
+        let _ = std::fs::remove_file(dir.join(name));
+    }
     let exe = dir.join(EXE);
-    let cmd = format!("/d /c ping -n 4 127.0.0.1 >nul & del /f /q \"{}\" & rmdir \"{}\"", exe.display(), dir.display());
-    let _ = std::process::Command::new("cmd.exe").raw_arg(cmd).current_dir(std::env::temp_dir()).creation_flags(0x0800_0000).spawn();
+    let cmd = format!(
+        "/d /c ping -n 4 127.0.0.1 >nul & del /f /q \"{}\" & rmdir \"{}\"",
+        exe.display(),
+        dir.display()
+    );
+    let _ = std::process::Command::new("cmd.exe")
+        .raw_arg(cmd)
+        .current_dir(std::env::temp_dir())
+        .creation_flags(0x0800_0000)
+        .spawn();
 }
 
 #[cfg(test)]
@@ -201,7 +259,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn copies_replaces_and_cleans_up() {
+    fn installing_replaces_and_removing_cleans_up() {
         let t = std::env::temp_dir().join(format!("pastehistory-inst-{}", std::process::id()));
         let dir = t.join("prog");
         std::fs::create_dir_all(&t).unwrap();

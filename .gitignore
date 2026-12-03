@@ -1,10 +1,9 @@
-/target
+target/
 /.toolchain
 /.cargo
 /shots
 /dist
 /TODO.md
-/CLAUDE.md
 /CLAUDE.md
 /.claude
 
@@ -16,9 +15,11 @@
 *.pfx
 .env*
 config.toml
+config.json
+crashes/
 error.txt
 *.png
 *.gif
-!/assets/icon.png
+!/app/assets/icon.png
 !/docs/*.png
 !/docs/demo.gif

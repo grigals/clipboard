@@ -8,7 +8,7 @@ TARGET = "x86_64-pc-windows-msvc"  # what the release workflow builds
 
 
 def cargo(*args):
-    out = subprocess.run(["cargo", *args, "--locked"], cwd=ROOT, capture_output=True, check=True)
+    out = subprocess.run(["cargo", *args, "--locked"], cwd=ROOT / "app", capture_output=True, check=True)
     return out.stdout.decode("utf-8")
 
 

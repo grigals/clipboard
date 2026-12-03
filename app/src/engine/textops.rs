@@ -7,9 +7,23 @@ pub const OPS: &[Op] = &[
     ("lower case", "Change case", |s| s.to_lowercase()),
     ("Title Case", "Change case", title),
     ("Sentence case", "Change case", sentence),
-    ("Trim spaces", "Tidy up", |s| s.lines().map(str::trim).collect::<Vec<_>>().join("\n").trim().to_string()),
-    ("Remove empty lines", "Tidy up", |s| s.lines().filter(|l| !l.trim().is_empty()).collect::<Vec<_>>().join("\n")),
-    ("Join into one line", "Tidy up", |s| s.split_whitespace().collect::<Vec<_>>().join(" ")),
+    ("Trim spaces", "Tidy up", |s| {
+        s.lines()
+            .map(str::trim)
+            .collect::<Vec<_>>()
+            .join("\n")
+            .trim()
+            .to_string()
+    }),
+    ("Remove empty lines", "Tidy up", |s| {
+        s.lines()
+            .filter(|l| !l.trim().is_empty())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }),
+    ("Join into one line", "Tidy up", |s| {
+        s.split_whitespace().collect::<Vec<_>>().join(" ")
+    }),
     ("Sort lines", "Lines", |s| {
         let mut v: Vec<&str> = s.lines().collect();
         v.sort_by_key(|l| l.to_lowercase());
@@ -17,11 +31,23 @@ pub const OPS: &[Op] = &[
     }),
     ("Remove duplicate lines", "Lines", |s| {
         let mut seen = std::collections::HashSet::new();
-        s.lines().filter(|l| seen.insert(l.to_string())).collect::<Vec<_>>().join("\n")
+        s.lines()
+            .filter(|l| seen.insert(l.to_string()))
+            .collect::<Vec<_>>()
+            .join("\n")
     }),
-    ("Number lines", "Lines", |s| s.lines().enumerate().map(|(i, l)| format!("{}. {l}", i + 1)).collect::<Vec<_>>().join("\n")),
+    ("Number lines", "Lines", |s| {
+        s.lines()
+            .enumerate()
+            .map(|(i, l)| format!("{}. {l}", i + 1))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }),
     ("Format JSON", "Convert", |s| {
-        serde_json::from_str::<serde_json::Value>(s).ok().and_then(|v| serde_json::to_string_pretty(&v).ok()).unwrap_or_else(|| s.to_string())
+        serde_json::from_str::<serde_json::Value>(s)
+            .ok()
+            .and_then(|v| serde_json::to_string_pretty(&v).ok())
+            .unwrap_or_else(|| s.to_string())
     }),
     ("Encode for a web address", "Convert", percent),
 ];
@@ -59,7 +85,13 @@ fn sentence(s: &str) -> String {
 
 pub fn percent(s: &str) -> String {
     s.bytes()
-        .map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
         .collect()
 }
 
@@ -70,7 +102,7 @@ mod tests {
         (OPS.iter().find(|o| o.0 == n).unwrap().2)(s)
     }
     #[test]
-    fn ops() {
+    fn text_actions_do_what_they_say() {
         assert_eq!(op("Title Case", "hello wORLD"), "Hello World");
         assert_eq!(op("Sentence case", "HI THERE. how"), "Hi there. How");
         assert_eq!(op("Remove duplicate lines", "a\nb\na"), "a\nb");

@@ -1,0 +1,13 @@
+//! The engine: clips, settings, search and updates. It draws nothing.
+
+pub mod categories;
+pub mod clipboard;
+pub mod config;
+pub mod listing;
+pub mod settings_file;
+pub mod shared;
+#[macro_use]
+pub mod sql;
+pub mod store;
+pub mod textops;
+pub mod update;

@@ -1,15 +1,21 @@
 [package]
 name = "paste-history"
 version = "0.1.0-beta.2"
-edition = "2021"
+edition = "2024"
+rust-version = "1.95"
 description = "A modern, glassy clipboard manager for Windows"
 license = "MIT"
-readme = "README.md"
+readme = "../README.md"
 publish = false
 
 [[bin]]
 name = "PasteHistory"
 path = "src/main.rs"
+
+[features]
+default = ["installer"]
+# The program can install itself; without this it is only the portable version.
+installer = []
 
 [dependencies]
 eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "clipboard", "accesskit"] }
@@ -22,6 +28,7 @@ sha2 = "0.11"
 semver = "1"
 ureq = { version = "3", default-features = false, features = ["native-tls"] }
 parking_lot = "0.12"
+memchr = "2"
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Globalization",
   "Win32_Storage_FileSystem", "Win32_System_DataExchange", "Win32_System_LibraryLoader",
@@ -34,11 +41,23 @@ windows = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Com"
 [profile.release]
 opt-level = 3
 lto = "thin"
-codegen-units = 4
+codegen-units = 1
 strip = true
-panic = "unwind"
+panic = "abort"
 
 [profile.dev]
 opt-level = 1
+debug-assertions = true
+overflow-checks = true
+
 [profile.dev.package."*"]
 opt-level = 2
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+unwrap_used = "warn"
+expect_used = "warn"

@@ -2077,6 +2077,7 @@ dependencies = [
  "eframe",
  "egui",
  "image",
+ "memchr",
  "parking_lot",
  "semver",
  "serde",

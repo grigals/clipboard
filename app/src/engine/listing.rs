@@ -1,9 +1,10 @@
 //! Which clips a list shows: filter and search, worked out again only when something changed.
 
-use crate::shared::Shared;
-use crate::store::{Clip, Kind};
-use std::sync::atomic::Ordering::SeqCst;
+use crate::engine::shared::Shared;
+use crate::engine::store::{Clip, Kind};
+use memchr::memmem::Finder;
 use std::sync::Arc;
+use std::sync::atomic::Ordering::SeqCst;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Filter {
@@ -24,17 +25,21 @@ impl Filter {
     }
 }
 
-/// Every word must appear somewhere in the clip.
-pub fn matches(c: &Clip, words: &[String]) -> bool {
-    if words.is_empty() {
-        return true;
-    }
-    let hay = format!("{}\n{}\n{}\n{}", c.title, c.text, c.app, c.kind.name()).to_lowercase();
-    words.iter().all(|w| hay.contains(w))
+/// The words of a clip, for `matches`.
+pub fn searchable(c: &Clip) -> String {
+    format!("{}\n{}\n{}\n{}", c.title, c.text, c.app, c.kind.name()).to_lowercase()
 }
 
-pub fn words(q: &str) -> Vec<String> {
-    q.to_lowercase().split_whitespace().map(String::from).collect()
+/// Every word must appear somewhere in the clip.
+fn matches(text: &str, words: &[Finder<'_>]) -> bool {
+    words.iter().all(|w| w.find(text.as_bytes()).is_some())
+}
+
+fn words(q: &str) -> Vec<String> {
+    q.to_lowercase()
+        .split_whitespace()
+        .map(String::from)
+        .collect()
 }
 
 pub struct Listing {
@@ -45,7 +50,11 @@ pub struct Listing {
 
 impl Default for Listing {
     fn default() -> Self {
-        Listing { key: (0, String::new(), Filter::All, false), all: Default::default(), idx: Default::default() }
+        Listing {
+            key: (0, String::new(), Filter::All, false),
+            all: Default::default(),
+            idx: Default::default(),
+        }
     }
 }
 
@@ -57,7 +66,14 @@ impl Listing {
         }
         self.all = s.clips();
         let ws = words(q);
-        let mut idx: Vec<usize> = (0..self.all.len()).filter(|&i| f.keeps(&self.all[i]) && matches(&self.all[i], &ws)).collect();
+        let mut idx: Vec<usize> = (0..self.all.len())
+            .filter(|&i| f.keeps(&self.all[i]))
+            .collect();
+        if !ws.is_empty() {
+            let texts = s.searchable(&self.all);
+            let finders: Vec<Finder<'_>> = ws.iter().map(|w| Finder::new(w.as_bytes())).collect();
+            idx.retain(|&i| matches(&texts[i], &finders));
+        }
         if pinned_first {
             idx.sort_by_key(|&i| !self.all[i].pinned);
         }
@@ -81,10 +97,10 @@ impl Listing {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{config::Config, store::Store};
+    use crate::engine::{config::Config, store::Store};
 
     #[test]
-    fn filters_and_searches() {
+    fn lists_follow_the_filter_and_the_search() {
         let st = Store::memory().unwrap();
         st.fill_sample();
         let s = Shared::new(Config::default(), st, true);

@@ -1,8 +1,8 @@
-//! The settings file: `%APPDATA%\PasteHistory\config.toml` (or beside the program when a
+//! The settings file: `%APPDATA%\PasteHistory\config.json` (or beside the program when a
 //! `portable.txt` file sits next to it).
 
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -14,6 +14,7 @@ pub struct Config {
     pub history: History,
     pub privacy: Privacy,
     pub updates: Updates,
+    pub categories: Categories,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -26,7 +27,12 @@ pub struct General {
 }
 impl Default for General {
     fn default() -> Self {
-        Self { start_with_windows: false, start_hidden: false, close_to_tray: true, translate_to: "en".into() }
+        Self {
+            start_with_windows: false,
+            start_hidden: false,
+            close_to_tray: true,
+            translate_to: "en".into(),
+        }
     }
 }
 
@@ -44,7 +50,12 @@ pub struct Shortcuts {
 }
 impl Default for Shortcuts {
     fn default() -> Self {
-        Self { popup: "Ctrl+Shift+V".into(), paste_plain: String::new(), library: String::new(), screenshot: String::new() }
+        Self {
+            popup: "Ctrl+Shift+V".into(),
+            paste_plain: String::new(),
+            library: String::new(),
+            screenshot: String::new(),
+        }
     }
 }
 
@@ -118,7 +129,13 @@ pub struct Appearance {
 }
 impl Default for Appearance {
     fn default() -> Self {
-        Self { theme: ThemeMode::System, glass: Glass::Acrylic, tint: 42, accent: "#5B8CFF".into(), font_size: 14.0 }
+        Self {
+            theme: ThemeMode::System,
+            glass: Glass::Acrylic,
+            tint: 42,
+            accent: "#5B8CFF".into(),
+            font_size: 14.0,
+        }
     }
 }
 
@@ -135,7 +152,14 @@ pub struct History {
 }
 impl Default for History {
     fn default() -> Self {
-        Self { max_items: 1000, keep_days: 0, text: true, images: true, files: true, max_image_mb: 16 }
+        Self {
+            max_items: 1000,
+            keep_days: 0,
+            text: true,
+            images: true,
+            files: true,
+            max_image_mb: 16,
+        }
     }
 }
 
@@ -153,7 +177,14 @@ impl Default for Privacy {
         Self {
             incognito: false,
             honour_private: true,
-            excluded_apps: ["keepass.exe", "keepassxc.exe", "1password.exe", "bitwarden.exe"].map(String::from).to_vec(),
+            excluded_apps: [
+                "keepass.exe",
+                "keepassxc.exe",
+                "1password.exe",
+                "bitwarden.exe",
+            ]
+            .map(String::from)
+            .to_vec(),
             clear_on_exit: false,
         }
     }
@@ -180,6 +211,14 @@ impl Default for Updates {
     }
 }
 
+/// How the categories are arranged; see `engine::categories`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Categories {
+    pub order: Vec<String>,
+    pub hidden: Vec<String>,
+}
+
 pub fn data_dir() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
@@ -192,21 +231,10 @@ pub fn data_dir() -> PathBuf {
 }
 
 pub fn config_path() -> PathBuf {
-    data_dir().join("config.toml")
+    data_dir().join("config.json")
 }
 
 impl Config {
-    /// Reads the file; a missing one gives the defaults, a broken one an error to show.
-    pub fn load(path: &Path) -> Result<Config, String> {
-        match std::fs::read_to_string(path) {
-            Ok(t) => toml::from_str::<Config>(t.trim_start_matches('\u{feff}'))
-                .map(Config::cleaned)
-                .map_err(|e| e.message().to_string()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
-            Err(e) => Err(e.to_string()),
-        }
-    }
-
     pub fn cleaned(mut self) -> Config {
         self.popup.width = self.popup.width.clamp(360, 1400);
         self.popup.height = self.popup.height.clamp(320, 1200);
@@ -215,41 +243,5 @@ impl Config {
         self.history.max_items = self.history.max_items.clamp(20, 20000);
         self.history.max_image_mb = self.history.max_image_mb.clamp(1, 200);
         self
-    }
-
-    /// Writes to a temporary file first, so a crash never leaves half a file.
-    pub fn save(&self, path: &Path) -> Result<(), String> {
-        if let Some(d) = path.parent() {
-            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
-        }
-        let body = toml::to_string_pretty(self).map_err(|e| e.to_string())?;
-        let text = format!("# PasteHistory settings. Changes saved here are picked up while PasteHistory runs.\n\n{body}");
-        let tmp = path.with_extension("toml.tmp");
-        std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, path).map_err(|e| e.to_string())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn round_trip_and_partial() {
-        let dir = std::env::temp_dir().join(format!("pastehistory-cfg-{}", std::process::id()));
-        let p = dir.join("config.toml");
-        assert_eq!(Config::load(&p).unwrap(), Config::default());
-        let mut c = Config::default();
-        c.shortcuts.popup = "Ctrl+Alt+V".into();
-        c.appearance.glass = Glass::Mica;
-        c.save(&p).unwrap();
-        assert_eq!(Config::load(&p).unwrap(), c);
-        std::fs::write(&p, "[popup]\ncompact = true\n").unwrap();
-        let c = Config::load(&p).unwrap();
-        assert!(c.popup.compact);
-        assert_eq!(c.shortcuts.popup, "Ctrl+Shift+V");
-        std::fs::write(&p, "nonsense = [").unwrap();
-        assert!(Config::load(&p).is_err());
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -13,28 +13,31 @@ const MANIFEST: &str = r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" man
   <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1"><application><supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/></application></compatibility>
 </assembly>"#;
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=assets/icon.ico");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=PASTEHISTORY_REPO");
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
-    let machine: u16 = match std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default().as_str() {
+    let machine: u16 = match std::env::var("CARGO_CFG_TARGET_ARCH")
+        .unwrap_or_default()
+        .as_str()
+    {
         "x86_64" => 0x8664,
         "aarch64" => 0xAA64,
-        _ => return,
+        _ => return Ok(()),
     };
     if os != "windows" {
-        return;
+        return Ok(());
     }
-    let ico = std::fs::read("assets/icon.ico").expect("assets/icon.ico");
+    let ico = std::fs::read("assets/icon.ico")?;
     let mut items: Vec<(u32, u32, Vec<u8>)> = vec![];
     // The .ico directory becomes a group resource that points at numbered pictures.
     let n = u16::from_le_bytes([ico[4], ico[5]]) as usize;
     let mut group = ico[..6].to_vec();
     for i in 0..n {
         let e = &ico[6 + i * 16..22 + i * 16];
-        let len = u32::from_le_bytes(e[8..12].try_into().unwrap()) as usize;
-        let at = u32::from_le_bytes(e[12..16].try_into().unwrap()) as usize;
+        let len = u32::from_le_bytes(e[8..12].try_into()?) as usize;
+        let at = u32::from_le_bytes(e[12..16].try_into()?) as usize;
         group.extend(&e[..12]);
         group.extend((i as u16 + 1).to_le_bytes());
         items.push((3, i as u32 + 1, ico[at..at + len].to_vec()));
@@ -42,13 +45,17 @@ fn main() {
     items.push((14, 1, group));
     items.push((16, 1, version_info()));
     items.push((24, 1, MANIFEST.as_bytes().to_vec()));
-    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("resources.o");
-    std::fs::write(&out, object(machine, &items)).expect("resources.o");
+    let out = PathBuf::from(std::env::var("OUT_DIR")?).join("resources.o");
+    std::fs::write(&out, object(machine, &items))?;
     println!("cargo:rustc-link-arg-bins={}", out.display());
+    Ok(())
 }
 
 fn wide(s: &str) -> Vec<u8> {
-    s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
+    s.encode_utf16()
+        .chain([0])
+        .flat_map(u16::to_le_bytes)
+        .collect()
 }
 
 fn pad4(v: &mut Vec<u8>) {
@@ -76,10 +83,36 @@ fn block(key: &str, value: &[u8], text: bool, children: &[Vec<u8>]) -> Vec<u8> {
 }
 
 fn version_info() -> Vec<u8> {
-    let num = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
-    let (a, b, c) = (num("CARGO_PKG_VERSION_MAJOR"), num("CARGO_PKG_VERSION_MINOR"), num("CARGO_PKG_VERSION_PATCH"));
+    let num = |k: &str| {
+        std::env::var(k)
+            .ok()
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(0)
+    };
+    let (a, b, c) = (
+        num("CARGO_PKG_VERSION_MAJOR"),
+        num("CARGO_PKG_VERSION_MINOR"),
+        num("CARGO_PKG_VERSION_PATCH"),
+    );
     let (ms, ls) = (a << 16 | b, c << 16);
-    let fixed: Vec<u8> = [0xFEEF04BDu32, 0x10000, ms, ls, ms, ls, 0x3F, 0, 0x40004, 1, 0, 0, 0].iter().flat_map(|x| x.to_le_bytes()).collect();
+    let fixed: Vec<u8> = [
+        0xFEEF04BDu32,
+        0x10000,
+        ms,
+        ls,
+        ms,
+        ls,
+        0x3F,
+        0,
+        0x40004,
+        1,
+        0,
+        0,
+        0,
+    ]
+    .iter()
+    .flat_map(|x| x.to_le_bytes())
+    .collect();
     let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
     let strings: Vec<Vec<u8>> = [
         ("CompanyName", "PasteHistory"),

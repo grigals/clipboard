@@ -1,12 +1,16 @@
 //! What the windows and the background threads share.
 
-use crate::config::Config;
-use crate::store::{Clip, Folder, Store};
-use crate::update::UpdateState;
+use crate::engine::config::Config;
+use crate::engine::settings_file::SettingsFile;
+use crate::engine::store::{Clip, Folder, Store};
+use crate::engine::update::UpdateState;
 use parking_lot::{Mutex, RwLock};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering::SeqCst};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
+
+/// How long a short message stays.
+pub const TOAST_SECONDS: f32 = 3.2;
 
 pub struct Shared {
     cfg: RwLock<Arc<Config>>,
@@ -17,9 +21,13 @@ pub struct Shared {
     pub store: Mutex<Store>,
     clips: RwLock<Arc<Vec<Clip>>>,
     folders: RwLock<Arc<Vec<Folder>>>,
+    /// What a search looks through; made by the first search after a change.
+    searchable: Mutex<Option<Searchable>>,
     /// Goes up with every change to the clips.
     pub rev: AtomicU64,
-    pub ctx: OnceLock<egui::Context>,
+    /// Redraws the windows; the engine itself knows nothing about them.
+    redraw: OnceLock<Box<dyn Fn() + Send + Sync>>,
+    file: Mutex<SettingsFile>,
     /// Preview mode: nothing is listened to, read or saved.
     pub demo: bool,
     pub hidden_hwnd: AtomicIsize,
@@ -40,19 +48,18 @@ pub struct Shared {
     pub quit: AtomicBool,
 }
 
+/// Clips and, in the same order, their words in lower case.
+struct Searchable {
+    clips: Arc<Vec<Clip>>,
+    texts: Arc<Vec<String>>,
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Goto {
     Library,
     Settings,
     Updates,
     Clip(i64),
-}
-
-pub fn popup_id() -> egui::ViewportId {
-    egui::ViewportId::from_hash_of("pastehistory-popup")
-}
-pub fn menu_id() -> egui::ViewportId {
-    egui::ViewportId::from_hash_of("pastehistory-menu")
 }
 
 impl Shared {
@@ -65,8 +72,10 @@ impl Shared {
             store: Mutex::new(store),
             clips: Default::default(),
             folders: Default::default(),
+            searchable: Mutex::new(None),
             rev: AtomicU64::new(1),
-            ctx: OnceLock::new(),
+            redraw: OnceLock::new(),
+            file: Mutex::new(SettingsFile::new(crate::engine::config::config_path())),
             demo,
             hidden_hwnd: AtomicIsize::new(0),
             main_hwnd: AtomicIsize::new(0),
@@ -121,6 +130,25 @@ impl Shared {
         self.repaint_all();
     }
 
+    pub fn on_change(&self, redraw: impl Fn() + Send + Sync + 'static) {
+        let _ = self.redraw.set(Box::new(redraw));
+    }
+
+    /// Reads the settings file; a broken one is shown and leaves the settings as they are.
+    pub fn load_settings(&self) {
+        let read = self.file.lock().load();
+        match read {
+            Ok(c) => self.set_cfg(c, false),
+            Err(e) => *self.cfg_error.lock() = Some(e),
+        }
+    }
+
+    /// Saves now, so that there is a file to open.
+    pub fn save_settings(&self) {
+        self.cfg_dirty.store(true, SeqCst);
+        self.flush_cfg();
+    }
+
     pub fn trim(&self) {
         let h = self.cfg().history.clone();
         let _ = self.store.lock().trim(h.max_items, h.keep_days);
@@ -131,8 +159,20 @@ impl Shared {
         if self.demo || !self.cfg_dirty.swap(false, SeqCst) {
             return;
         }
-        if let Err(e) = self.cfg().save(&crate::config::config_path()) {
-            self.toast(format!("Couldn't save the settings: {e}"));
+        let ours = self.cfg();
+        let saved = self.file.lock().save(&ours);
+        match saved {
+            Ok(c) => {
+                *self.cfg_error.lock() = None;
+                // A change made meanwhile is saved by the next round.
+                if Arc::ptr_eq(&ours, &self.cfg()) {
+                    self.set_cfg(c, false);
+                }
+            }
+            Err(e) => {
+                *self.cfg_error.lock() = Some(e);
+                self.repaint_all();
+            }
         }
     }
 
@@ -140,7 +180,7 @@ impl Shared {
     pub fn watch_config(self: &Arc<Self>) {
         let s = self.clone();
         std::thread::spawn(move || {
-            let path = crate::config::config_path();
+            let path = s.file.lock().path().to_path_buf();
             let stamp = || std::fs::metadata(&path).and_then(|m| m.modified()).ok();
             let mut seen = stamp();
             while !s.quit.load(SeqCst) {
@@ -153,7 +193,8 @@ impl Shared {
                 let t = stamp();
                 if t.is_some() && t != seen {
                     seen = t;
-                    match Config::load(&path) {
+                    let read = s.file.lock().load();
+                    match read {
                         Ok(c) => {
                             *s.cfg_error.lock() = None;
                             s.set_cfg(c, false);
@@ -171,6 +212,27 @@ impl Shared {
     pub fn clips(&self) -> Arc<Vec<Clip>> {
         self.clips.read().clone()
     }
+
+    pub fn searchable(&self, clips: &Arc<Vec<Clip>>) -> Arc<Vec<String>> {
+        let mut kept = self.searchable.lock();
+        match &*kept {
+            Some(x) if Arc::ptr_eq(&x.clips, clips) => x.texts.clone(),
+            _ => {
+                let texts: Arc<Vec<String>> = Arc::new(
+                    clips
+                        .iter()
+                        .map(crate::engine::listing::searchable)
+                        .collect(),
+                );
+                *kept = Some(Searchable {
+                    clips: clips.clone(),
+                    texts: texts.clone(),
+                });
+                texts
+            }
+        }
+    }
+
     pub fn folders(&self) -> Arc<Vec<Folder>> {
         self.folders.read().clone()
     }
@@ -178,16 +240,23 @@ impl Shared {
     pub fn reload(&self) {
         let (c, f) = {
             let st = self.store.lock();
-            (st.list().unwrap_or_default(), st.folders().unwrap_or_default())
+            (
+                st.list().unwrap_or_default(),
+                st.folders().unwrap_or_default(),
+            )
         };
         *self.clips.write() = Arc::new(c);
         *self.folders.write() = Arc::new(f);
+        *self.searchable.lock() = None;
         self.rev.fetch_add(1, SeqCst);
         self.repaint_all();
     }
 
     /// Runs a change on the store and refreshes every window.
-    pub fn with_store<T>(&self, f: impl FnOnce(&Store) -> crate::sql::Result<T>) -> Option<T> {
+    pub fn with_store<T>(
+        &self,
+        f: impl FnOnce(&Store) -> crate::engine::sql::Result<T>,
+    ) -> Option<T> {
         let r = f(&self.store.lock());
         match r {
             Ok(v) => {
@@ -202,12 +271,8 @@ impl Shared {
     }
 
     pub fn repaint_all(&self) {
-        if let Some(ctx) = self.ctx.get() {
-            ctx.request_repaint_of(egui::ViewportId::ROOT);
-            if !self.demo {
-                ctx.request_repaint_of(popup_id());
-                ctx.request_repaint_of(menu_id());
-            }
+        if let Some(f) = self.redraw.get() {
+            f();
         }
     }
 
@@ -219,7 +284,9 @@ impl Shared {
     pub fn current_toast(&self) -> Option<(String, f32)> {
         let mut t = self.toast.lock();
         match &*t {
-            Some((s, at)) if at.elapsed().as_secs_f32() < 3.2 => Some((s.clone(), at.elapsed().as_secs_f32())),
+            Some((s, at)) if at.elapsed().as_secs_f32() < TOAST_SECONDS => {
+                Some((s.clone(), at.elapsed().as_secs_f32()))
+            }
             Some(_) => {
                 *t = None;
                 None

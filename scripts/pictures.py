@@ -1,7 +1,7 @@
 """Draws the README pictures and the GIF from the program's own --screenshot mode.
 
 Only invented clips are shown; the real history is never opened.
-Needs Pillow, NumPy, ffmpeg and `cargo build --release`.
+Needs Pillow, NumPy, ffmpeg and `cargo build --release` in app/.
 """
 import os
 import pathlib
@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-EXE = ROOT / "target" / "release" / "PasteHistory.exe"
+EXE = ROOT / "app" / "target" / "release" / "PasteHistory.exe"
 DOCS = ROOT / "docs"
 FONTS = pathlib.Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
 tmp = pathlib.Path(tempfile.mkdtemp())
@@ -146,7 +146,7 @@ def keycaps(canvas, keys, caption):
 
 def movie():
     word = "report"
-    pops = [rounded(shot(f"q{i}", "--view", "popup", "--query", word[:i], scale=1), 10) for i in range(len(word) + 1)]
+    pops = [rounded(shot(f"q{i}", "--view", "popup", "--type", word[:i], scale=1), 10) for i in range(len(word) + 1)]
     back = wallpaper(*SIZE)
     frames = []
 
@@ -196,6 +196,7 @@ def stills():
     framed(shot("popup", "--view", "popup"), "popup.png", 860)
     framed(shot("image", "--view", "library", "--page", "image"), "library.png", 1040)
     framed(shot("appearance", "--view", "settings", "--page", "appearance"), "appearance.png", 1040)
+    framed(shot("categories", "--view", "settings", "--page", "categories"), "categories.png", 1040)
     near = shot("incognito", "--view", "library", "--hover", "80,652")
     near = near.crop((0, round(470 * 1.5), round(592 * 1.5), near.height))
     framed(near, "incognito.png", 880, (1600, 720))

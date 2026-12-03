@@ -1,10 +1,19 @@
 //! Colours, fonts, glass and the small controls every window uses.
 
-use crate::config::{Config, Glass, ThemeMode};
-use crate::store::{parse_color, Clip, Kind};
+pub mod library;
+pub mod popup;
+pub mod settings;
+#[cfg(feature = "installer")]
+pub mod setup;
+pub mod traymenu;
+
+use crate::engine::config::{Config, Glass, ThemeMode};
+use crate::engine::listing::Filter;
+use crate::engine::store::{Clip, Kind, parse_color};
 use egui::{
-    pos2, vec2, Align, Align2, Color32, CornerRadius, CursorIcon, FontData, FontDefinitions, FontFamily, FontId, Frame, Layout, Margin, Mesh, Pos2,
-    Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
+    Align, Align2, Color32, CornerRadius, CursorIcon, FontData, FontDefinitions, FontFamily,
+    FontId, Frame, Layout, Margin, Mesh, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind,
+    Ui, UiBuilder, Vec2, pos2, vec2,
 };
 use std::sync::Arc;
 
@@ -49,8 +58,23 @@ pub mod ic {
     pub const ALL: char = '\u{E71D}';
     pub const RENAME: char = '\u{E8AC}';
     pub const WAND: char = '\u{E8E9}';
+    pub const UP: char = '\u{E70E}';
+    pub const DOWN: char = '\u{E70D}';
+    pub const GRIP: char = '\u{E76F}';
+    pub const SORT: char = '\u{E8CB}';
     pub const DOC: char = '\u{E8E5}';
 }
+
+pub const COLORS: [(&str, &str); 8] = [
+    ("#5B8CFF", "Blue"),
+    ("#3CCB9B", "Green"),
+    ("#F2A65A", "Orange"),
+    ("#E8618C", "Pink"),
+    ("#9B7BFF", "Purple"),
+    ("#39B8E6", "Light blue"),
+    ("#E2C044", "Yellow"),
+    ("#8A94A8", "Grey"),
+];
 
 /// Narrow enough for a tooltip to fit inside the tray menu's own window.
 const TIP_WIDTH: f32 = 216.0;
@@ -62,6 +86,15 @@ pub fn kind_icon(k: Kind) -> char {
         Kind::Color => ic::COLOR,
         Kind::Image => ic::PICTURE,
         Kind::Files => ic::FILES,
+    }
+}
+
+pub fn category_icon(f: Filter) -> char {
+    match f {
+        Filter::All => ic::ALL,
+        Filter::Pinned => ic::PIN,
+        Filter::Kind(k) => kind_icon(k),
+        Filter::Folder(_) => ic::FOLDER,
     }
 }
 
@@ -95,7 +128,9 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 }
 
 pub fn hex(s: &str) -> Color32 {
-    parse_color(s).map(|[r, g, b]| Color32::from_rgb(r, g, b)).unwrap_or(Color32::from_rgb(91, 140, 255))
+    parse_color(s)
+        .map(|[r, g, b]| Color32::from_rgb(r, g, b))
+        .unwrap_or(Color32::from_rgb(91, 140, 255))
 }
 
 impl Pal {
@@ -107,27 +142,85 @@ impl Pal {
             ThemeMode::Light => false,
         };
         let glass = a.glass != Glass::Off && real_glass;
-        let base = if dark { Color32::from_rgb(17, 19, 27) } else { Color32::from_rgb(244, 246, 251) };
+        let base = if dark {
+            Color32::from_rgb(17, 19, 27)
+        } else {
+            Color32::from_rgb(244, 246, 251)
+        };
         let t = a.tint as f32 / 100.0;
-        let ta = if !glass { 255 } else if dark { (70.0 + 180.0 * t) as u8 } else { (110.0 + 145.0 * t) as u8 };
-        let (ink, n) = if dark { (Color32::WHITE, 1u8) } else { (Color32::from_rgb(20, 28, 48), 1) };
+        let ta = if !glass {
+            255
+        } else if dark {
+            (70.0 + 180.0 * t) as u8
+        } else {
+            (110.0 + 145.0 * t) as u8
+        };
+        let (ink, n) = if dark {
+            (Color32::WHITE, 1u8)
+        } else {
+            (Color32::from_rgb(20, 28, 48), 1)
+        };
         let accent = hex(&a.accent);
         Pal {
             dark,
             glass,
             tint: alpha(base, ta),
-            solid: if dark { Color32::from_rgb(30, 33, 44) } else { Color32::from_rgb(252, 253, 255) },
-            text: if dark { Color32::from_rgb(240, 243, 250) } else { Color32::from_rgb(24, 29, 42) },
-            dim: if dark { Color32::from_rgb(176, 183, 200) } else { Color32::from_rgb(82, 91, 112) },
-            faint: if dark { Color32::from_rgb(138, 146, 166) } else { Color32::from_rgb(112, 121, 142) },
-            card: if dark { alpha(ink, 13 * n) } else { Color32::from_white_alpha(150) },
-            card_hover: if dark { alpha(ink, 24) } else { Color32::from_white_alpha(225) },
+            solid: if dark {
+                Color32::from_rgb(30, 33, 44)
+            } else {
+                Color32::from_rgb(252, 253, 255)
+            },
+            text: if dark {
+                Color32::from_rgb(240, 243, 250)
+            } else {
+                Color32::from_rgb(24, 29, 42)
+            },
+            dim: if dark {
+                Color32::from_rgb(176, 183, 200)
+            } else {
+                Color32::from_rgb(82, 91, 112)
+            },
+            faint: if dark {
+                Color32::from_rgb(138, 146, 166)
+            } else {
+                Color32::from_rgb(112, 121, 142)
+            },
+            card: if dark {
+                alpha(ink, 13 * n)
+            } else {
+                Color32::from_white_alpha(150)
+            },
+            card_hover: if dark {
+                alpha(ink, 24)
+            } else {
+                Color32::from_white_alpha(225)
+            },
             line: alpha(ink, if dark { 20 } else { 24 }),
-            edge: if dark { alpha(Color32::WHITE, 40) } else { alpha(Color32::WHITE, 200) },
-            accent: if dark { accent } else { mix(accent, Color32::BLACK, 0.12) },
-            danger: if dark { Color32::from_rgb(255, 112, 118) } else { Color32::from_rgb(200, 46, 58) },
-            ok: if dark { Color32::from_rgb(84, 214, 160) } else { Color32::from_rgb(20, 138, 92) },
-            warn: if dark { Color32::from_rgb(247, 190, 96) } else { Color32::from_rgb(168, 104, 8) },
+            edge: if dark {
+                alpha(Color32::WHITE, 40)
+            } else {
+                alpha(Color32::WHITE, 200)
+            },
+            accent: if dark {
+                accent
+            } else {
+                mix(accent, Color32::BLACK, 0.12)
+            },
+            danger: if dark {
+                Color32::from_rgb(255, 112, 118)
+            } else {
+                Color32::from_rgb(200, 46, 58)
+            },
+            ok: if dark {
+                Color32::from_rgb(84, 214, 160)
+            } else {
+                Color32::from_rgb(20, 138, 92)
+            },
+            warn: if dark {
+                Color32::from_rgb(247, 190, 96)
+            } else {
+                Color32::from_rgb(168, 104, 8)
+            },
             size: a.font_size,
         }
     }
@@ -167,11 +260,15 @@ pub fn bold(p: &Pal, d: f32) -> FontId {
 
 pub fn fonts(ctx: &egui::Context) {
     let mut f = FontDefinitions::default();
-    let dir = std::path::PathBuf::from(std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into())).join("Fonts");
+    let dir = std::path::PathBuf::from(
+        std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into()),
+    )
+    .join("Fonts");
     let mut load = |name: &str, files: &[&str]| -> bool {
         for file in files {
             if let Ok(b) = std::fs::read(dir.join(file)) {
-                f.font_data.insert(name.into(), Arc::new(FontData::from_owned(b)));
+                f.font_data
+                    .insert(name.into(), Arc::new(FontData::from_owned(b)));
                 return true;
             }
         }
@@ -183,12 +280,21 @@ pub fn fonts(ctx: &egui::Context) {
     let mono = load("mono", &["CascadiaMono.ttf", "consola.ttf"]);
     let sym = load("sym", &["seguisym.ttf"]);
     let mut more = vec![];
-    for (name, file) in [("cjk", "msyh.ttc"), ("kr", "malgun.ttf"), ("thai", "LeelawUI.ttf"), ("india", "Nirmala.ttc")] {
+    for (name, file) in [
+        ("cjk", "msyh.ttc"),
+        ("kr", "malgun.ttf"),
+        ("thai", "LeelawUI.ttf"),
+        ("india", "Nirmala.ttc"),
+    ] {
         if load(name, &[file]) {
             more.push(name.to_string());
         }
     }
-    let base = f.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
+    let base = f
+        .families
+        .get(&FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
     let mut prop = vec![];
     if ui {
         prop.push("ui".to_string());
@@ -198,12 +304,29 @@ pub fn fonts(ctx: &egui::Context) {
     }
     prop.extend(base);
     prop.extend(more);
-    let mut semi_list = if semi { vec!["semi".to_string()] } else { vec![] };
+    let mut semi_list = if semi {
+        vec!["semi".to_string()]
+    } else {
+        vec![]
+    };
     semi_list.extend(prop.clone());
-    let mut icon_list = if icon { vec!["icon".to_string()] } else { vec![] };
+    let mut icon_list = if icon {
+        vec!["icon".to_string()]
+    } else {
+        vec![]
+    };
     icon_list.extend(prop.clone());
-    let mut mono_list = if mono { vec!["mono".to_string()] } else { vec![] };
-    mono_list.extend(f.families.get(&FontFamily::Monospace).cloned().unwrap_or_default());
+    let mut mono_list = if mono {
+        vec!["mono".to_string()]
+    } else {
+        vec![]
+    };
+    mono_list.extend(
+        f.families
+            .get(&FontFamily::Monospace)
+            .cloned()
+            .unwrap_or_default(),
+    );
     mono_list.extend(prop.clone());
     f.families.insert(FontFamily::Proportional, prop);
     f.families.insert(FontFamily::Monospace, mono_list);
@@ -226,7 +349,11 @@ pub fn style(ctx: &egui::Context, p: &Pal) {
             s.text_styles.insert(k, v);
         }
         let v = &mut s.visuals;
-        *v = if p.dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+        *v = if p.dark {
+            egui::Visuals::dark()
+        } else {
+            egui::Visuals::light()
+        };
         v.override_text_color = None;
         v.hyperlink_color = p.accent;
         v.selection.bg_fill = alpha(p.accent, 110);
@@ -236,13 +363,33 @@ pub fn style(ctx: &egui::Context, p: &Pal) {
         v.window_corner_radius = CornerRadius::same(14);
         v.menu_corner_radius = CornerRadius::same(10);
         v.panel_fill = Color32::TRANSPARENT;
-        v.extreme_bg_color = if p.dark { Color32::from_black_alpha(60) } else { Color32::from_white_alpha(170) };
+        v.extreme_bg_color = if p.dark {
+            Color32::from_black_alpha(60)
+        } else {
+            Color32::from_white_alpha(170)
+        };
         v.faint_bg_color = p.card;
-        v.window_shadow = egui::Shadow { offset: [0, 10], blur: 32, spread: 0, color: Color32::from_black_alpha(if p.dark { 110 } else { 45 }) };
-        v.popup_shadow = egui::Shadow { offset: [0, 6], blur: 22, spread: 0, color: Color32::from_black_alpha(if p.dark { 110 } else { 45 }) };
+        v.window_shadow = egui::Shadow {
+            offset: [0, 10],
+            blur: 32,
+            spread: 0,
+            color: Color32::from_black_alpha(if p.dark { 110 } else { 45 }),
+        };
+        v.popup_shadow = egui::Shadow {
+            offset: [0, 6],
+            blur: 22,
+            spread: 0,
+            color: Color32::from_black_alpha(if p.dark { 110 } else { 45 }),
+        };
         let r = CornerRadius::same(8);
         let w = &mut v.widgets;
-        for x in [&mut w.noninteractive, &mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
+        for x in [
+            &mut w.noninteractive,
+            &mut w.inactive,
+            &mut w.hovered,
+            &mut w.active,
+            &mut w.open,
+        ] {
             x.corner_radius = r;
             x.expansion = 0.0;
             x.fg_stroke = Stroke::new(1.0, p.text);
@@ -254,7 +401,15 @@ pub fn style(ctx: &egui::Context, p: &Pal) {
             x.weak_bg_fill = fill;
             x.bg_stroke = Stroke::new(1.0, line);
         };
-        set(&mut w.inactive, if p.dark { alpha(Color32::WHITE, 22) } else { Color32::from_white_alpha(190) }, p.line);
+        set(
+            &mut w.inactive,
+            if p.dark {
+                alpha(Color32::WHITE, 22)
+            } else {
+                Color32::from_white_alpha(190)
+            },
+            p.line,
+        );
         set(&mut w.hovered, p.card_hover, alpha(p.accent, 120));
         set(&mut w.active, p.accent_soft(), p.accent);
         set(&mut w.open, p.card_hover, alpha(p.accent, 120));
@@ -307,20 +462,52 @@ pub fn backdrop(ui: &Ui, p: &Pal, rect: Rect, round: u8, preview: bool) {
     let c = CornerRadius::same(round);
     if preview {
         let (a, b, d) = if p.dark {
-            (Color32::from_rgb(20, 26, 58), Color32::from_rgb(96, 60, 190), Color32::from_rgb(20, 132, 170))
+            (
+                Color32::from_rgb(20, 26, 58),
+                Color32::from_rgb(96, 60, 190),
+                Color32::from_rgb(20, 132, 170),
+            )
         } else {
-            (Color32::from_rgb(176, 202, 246), Color32::from_rgb(206, 178, 250), Color32::from_rgb(160, 228, 236))
+            (
+                Color32::from_rgb(176, 202, 246),
+                Color32::from_rgb(206, 178, 250),
+                Color32::from_rgb(160, 228, 236),
+            )
         };
         painter.rect_filled(rect, 0.0, a);
         let w = rect.width();
-        painter.add(blob(rect.min + vec2(w * 0.12, rect.height() * 0.2), w * 0.5, alpha(b, 235)));
-        painter.add(blob(rect.min + vec2(w * 0.85, rect.height() * 0.85), w * 0.55, alpha(d, 225)));
-        painter.add(blob(rect.min + vec2(w * 0.68, 0.0), w * 0.3, alpha(Color32::from_rgb(224, 92, 150), if p.dark { 120 } else { 70 })));
+        painter.add(blob(
+            rect.min + vec2(w * 0.12, rect.height() * 0.2),
+            w * 0.5,
+            alpha(b, 235),
+        ));
+        painter.add(blob(
+            rect.min + vec2(w * 0.85, rect.height() * 0.85),
+            w * 0.55,
+            alpha(d, 225),
+        ));
+        painter.add(blob(
+            rect.min + vec2(w * 0.68, 0.0),
+            w * 0.3,
+            alpha(
+                Color32::from_rgb(224, 92, 150),
+                if p.dark { 120 } else { 70 },
+            ),
+        ));
     }
     painter.rect_filled(rect, c, p.tint);
     let glow = painter.with_clip_rect(rect);
-    glow.add(blob(rect.left_top() + vec2(60.0, 0.0), rect.width() * 0.45, alpha(p.accent, if p.dark { 24 } else { 18 })));
-    painter.rect_stroke(rect.shrink(0.5), c, Stroke::new(1.0, p.edge), StrokeKind::Inside);
+    glow.add(blob(
+        rect.left_top() + vec2(60.0, 0.0),
+        rect.width() * 0.45,
+        alpha(p.accent, if p.dark { 24 } else { 18 }),
+    ));
+    painter.rect_stroke(
+        rect.shrink(0.5),
+        c,
+        Stroke::new(1.0, p.edge),
+        StrokeKind::Inside,
+    );
 }
 
 // ---------------------------------------------------------------- small controls
@@ -329,7 +516,8 @@ pub fn icon_at(ui: &Ui, at: Pos2, ch: char, size: f32, c: Color32) {
     if ch == ic::INCOGNITO {
         return incognito(ui, at, size, c);
     }
-    ui.painter().text(at, Align2::CENTER_CENTER, ch, FontId::new(size, icons()), c);
+    ui.painter()
+        .text(at, Align2::CENTER_CENTER, ch, FontId::new(size, icons()), c);
 }
 
 /// The incognito mark on a 16-unit grid: hat, brim and two lenses joined by a bridge.
@@ -337,14 +525,24 @@ fn incognito(ui: &Ui, at: Pos2, size: f32, c: Color32) {
     let k = size / 16.0;
     let pt = |x: f32, y: f32| at + vec2(x - 8.0, y - 8.0) * k;
     let line = Stroke::new(1.3 * k, c);
-    let hat = vec![pt(3.6, 6.6), pt(4.9, 1.7), pt(6.3, 1.3), pt(9.7, 1.3), pt(11.1, 1.7), pt(12.4, 6.6)];
+    let hat = vec![
+        pt(3.6, 6.6),
+        pt(4.9, 1.7),
+        pt(6.3, 1.3),
+        pt(9.7, 1.3),
+        pt(11.1, 1.7),
+        pt(12.4, 6.6),
+    ];
     let paint = ui.painter();
     paint.add(Shape::convex_polygon(hat, c, Stroke::NONE));
     paint.line_segment([pt(0.6, 7.6), pt(15.4, 7.6)], Stroke::new(1.5 * k, c));
     for x in [4.2, 11.8] {
         paint.circle_stroke(pt(x, 12.1), 2.5 * k, line);
     }
-    paint.add(Shape::line(vec![pt(6.7, 11.8), pt(8.0, 11.2), pt(9.3, 11.8)], line));
+    paint.add(Shape::line(
+        vec![pt(6.7, 11.8), pt(8.0, 11.2), pt(9.3, 11.8)],
+        line,
+    ));
 }
 
 /// The incognito switch's name; it says when it is on, so colour isn't the only sign.
@@ -365,7 +563,11 @@ pub fn incognito_tip(r: Response, p: &Pal, on: bool) -> Response {
     };
     r.on_hover_ui(|ui| {
         ui.set_max_width(TIP_WIDTH);
-        ui.label(egui::RichText::new(incognito_label(on)).font(bold(p, -0.5)).color(p.text));
+        ui.label(
+            egui::RichText::new(incognito_label(on))
+                .font(bold(p, -0.5))
+                .color(p.text),
+        );
         ui.label(egui::RichText::new(about).font(body(p, -1.0)).color(p.dim));
     })
 }
@@ -395,9 +597,29 @@ pub fn icon_button_bare(ui: &mut Ui, p: &Pal, ch: char, name: &str, color: Color
     if hot {
         ui.painter().rect_filled(r, 8.0, p.card_hover);
     }
-    icon_at(ui, r.center(), ch, 15.0, if hot && color == p.dim { p.text } else { color });
+    icon_at(
+        ui,
+        r.center(),
+        ch,
+        15.0,
+        if hot && color == p.dim { p.text } else { color },
+    );
     mark(&resp, name);
     resp.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// A colour to choose.
+pub fn swatch(ui: &mut Ui, p: &Pal, colour: &str, name: &str, chosen: bool) -> Response {
+    let (r, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
+    ui.painter().circle_filled(r.center(), 10.0, hex(colour));
+    if chosen || resp.has_focus() {
+        let ink = if chosen { p.text } else { p.accent };
+        ui.painter()
+            .circle_stroke(r.center(), 13.5, Stroke::new(2.0, ink));
+    }
+    mark(&resp, name);
+    resp.on_hover_text(name)
+        .on_hover_cursor(CursorIcon::PointingHand)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -410,24 +632,54 @@ pub enum Look {
 pub fn button(ui: &mut Ui, p: &Pal, ch: Option<char>, label: &str, look: Look) -> Response {
     let enabled = ui.is_enabled();
     let font = bold(p, -0.5);
-    let g = ui.painter().layout_no_wrap(label.to_string(), font, Color32::PLACEHOLDER);
+    let g = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font, Color32::PLACEHOLDER);
     let iw = if ch.is_some() { 23.0 } else { 0.0 };
     let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + iw + 28.0, 34.0), Sense::click());
     let hot = enabled && (resp.hovered() || resp.has_focus());
     let (fill, fg, line) = match look {
-        Look::Primary => (if hot { mix(p.accent, Color32::WHITE, 0.14) } else { p.accent }, p.on_accent(), alpha(Color32::WHITE, 46)),
+        Look::Primary => (
+            if hot {
+                mix(p.accent, Color32::WHITE, 0.14)
+            } else {
+                p.accent
+            },
+            p.on_accent(),
+            alpha(Color32::WHITE, 46),
+        ),
         Look::Quiet => (if hot { p.card_hover } else { p.card }, p.text, p.line),
-        Look::Danger => (alpha(p.danger, if hot { 60 } else { 28 }), p.danger, alpha(p.danger, 80)),
+        Look::Danger => (
+            alpha(p.danger, if hot { 60 } else { 28 }),
+            p.danger,
+            alpha(p.danger, 80),
+        ),
     };
     let fade = if enabled { 1.0 } else { 0.45 };
     let painter = ui.painter();
-    painter.rect(r, 9.0, fill.gamma_multiply(fade), Stroke::new(1.0, line), StrokeKind::Inside);
+    painter.rect(
+        r,
+        9.0,
+        fill.gamma_multiply(fade),
+        Stroke::new(1.0, line),
+        StrokeKind::Inside,
+    );
     let mut x = r.left() + 14.0;
     if let Some(ch) = ch {
-        icon_at(ui, pos2(x + 7.0, r.center().y), ch, 14.0, fg.gamma_multiply(fade));
+        icon_at(
+            ui,
+            pos2(x + 7.0, r.center().y),
+            ch,
+            14.0,
+            fg.gamma_multiply(fade),
+        );
         x += iw;
     }
-    ui.painter().galley(pos2(x, r.center().y - g.size().y / 2.0), g, fg.gamma_multiply(fade));
+    ui.painter().galley(
+        pos2(x, r.center().y - g.size().y / 2.0),
+        g,
+        fg.gamma_multiply(fade),
+    );
     mark(&resp, label);
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
@@ -439,34 +691,75 @@ pub fn toggle(ui: &mut Ui, p: &Pal, on: &mut bool, label: &str) -> Response {
         resp.mark_changed();
     }
     let (state, l) = (*on, label.to_string());
-    resp.widget_info(move || egui::WidgetInfo::selected(egui::Role::Switch, true, state, l.clone()));
+    resp.widget_info(move || {
+        egui::WidgetInfo::selected(egui::Role::Switch, true, state, l.clone())
+    });
     let t = ui.ctx().animate_bool_responsive(resp.id, *on);
-    let off = if p.dark { alpha(Color32::WHITE, 34) } else { alpha(Color32::from_rgb(30, 40, 70), 46) };
+    let off = if p.dark {
+        alpha(Color32::WHITE, 34)
+    } else {
+        alpha(Color32::from_rgb(30, 40, 70), 46)
+    };
     let painter = ui.painter();
     painter.rect_filled(r, 12.0, off);
     painter.rect_filled(r, 12.0, p.accent.gamma_multiply(t));
     if resp.has_focus() {
-        painter.rect_stroke(r.expand(2.0), 14.0, Stroke::new(1.5, p.accent), StrokeKind::Outside);
+        painter.rect_stroke(
+            r.expand(2.0),
+            14.0,
+            Stroke::new(1.5, p.accent),
+            StrokeKind::Outside,
+        );
     }
     let x = egui::lerp(r.left() + 12.0..=r.right() - 12.0, t);
-    painter.circle_filled(pos2(x, r.center().y), 8.0, if *on { p.on_accent() } else if p.dark { p.text } else { Color32::WHITE });
+    painter.circle_filled(
+        pos2(x, r.center().y),
+        8.0,
+        if *on {
+            p.on_accent()
+        } else if p.dark {
+            p.text
+        } else {
+            Color32::WHITE
+        },
+    );
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 /// A row of choices where one is picked.
-pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, p: &Pal, value: &mut T, items: &[(T, &str)]) -> bool {
+pub fn segmented<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    p: &Pal,
+    value: &mut T,
+    items: &[(T, &str)],
+) -> bool {
     let font = body(p, -0.5);
-    let gs: Vec<_> = items.iter().map(|i| ui.painter().layout_no_wrap(i.1.to_string(), font.clone(), Color32::PLACEHOLDER)).collect();
+    let gs: Vec<_> = items
+        .iter()
+        .map(|i| {
+            ui.painter()
+                .layout_no_wrap(i.1.to_string(), font.clone(), Color32::PLACEHOLDER)
+        })
+        .collect();
     let total: f32 = gs.iter().map(|g| g.size().x + 26.0).sum::<f32>() + 6.0;
     let (r, _) = ui.allocate_exact_size(vec2(total, 34.0), Sense::hover());
-    let bg = if p.dark { Color32::from_black_alpha(64) } else { alpha(Color32::from_rgb(30, 40, 70), 20) };
+    let bg = if p.dark {
+        Color32::from_black_alpha(64)
+    } else {
+        alpha(Color32::from_rgb(30, 40, 70), 20)
+    };
     ui.painter().rect_filled(r, 9.0, bg);
     let mut x = r.left() + 3.0;
     let mut changed = false;
     for (g, (v, name)) in gs.into_iter().zip(items) {
         let w = g.size().x + 26.0;
         let cell = Rect::from_min_size(pos2(x, r.top() + 3.0), vec2(w, 28.0));
-        let resp = ui.interact(cell, ui.scope_id().with(("seg", *name, r.left() as i32, r.top() as i32)), Sense::click());
+        let resp = ui.interact(
+            cell,
+            ui.scope_id()
+                .with(("seg", *name, r.left() as i32, r.top() as i32)),
+            Sense::click(),
+        );
         mark(&resp, name);
         let sel = *value == *v;
         if resp.clicked() && !sel {
@@ -479,7 +772,14 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, p: &Pal, value: &mut T, items
             ui.painter().rect_filled(cell, 7.0, p.card_hover);
         }
         let fg = if sel { p.on_accent() } else { p.dim };
-        ui.painter().galley(pos2(cell.center().x - g.size().x / 2.0, cell.center().y - g.size().y / 2.0), g, fg);
+        ui.painter().galley(
+            pos2(
+                cell.center().x - g.size().x / 2.0,
+                cell.center().y - g.size().y / 2.0,
+            ),
+            g,
+            fg,
+        );
         resp.on_hover_cursor(CursorIcon::PointingHand);
         x += w;
     }
@@ -488,9 +788,12 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, p: &Pal, value: &mut T, items
 
 /// A keyboard key.
 pub fn keycap(ui: &mut Ui, p: &Pal, text: &str) {
-    let g = ui.painter().layout_no_wrap(text.to_string(), bold(p, -3.0), p.dim);
+    let g = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), bold(p, -3.0), p.dim);
     let (r, _) = ui.allocate_exact_size(vec2((g.size().x + 12.0).max(22.0), 22.0), Sense::hover());
-    ui.painter().rect(r, 6.0, p.card, Stroke::new(1.0, p.line), StrokeKind::Inside);
+    ui.painter()
+        .rect(r, 6.0, p.card, Stroke::new(1.0, p.line), StrokeKind::Inside);
     ui.painter().galley(r.center() - g.size() / 2.0, g, p.dim);
 }
 
@@ -505,23 +808,50 @@ pub fn keycaps(ui: &mut Ui, p: &Pal, keys: &str) {
 
 /// A pill that filters the list.
 pub fn chip(ui: &mut Ui, p: &Pal, label: &str, dot: Option<Color32>, on_: bool) -> Response {
-    let g = ui.painter().layout_no_wrap(label.to_string(), body(p, -1.5), Color32::PLACEHOLDER);
+    let g = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), body(p, -1.5), Color32::PLACEHOLDER);
     let dw = if dot.is_some() { 14.0 } else { 0.0 };
     let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + dw + 22.0, 28.0), Sense::click());
-    let fill = if on_ { p.accent } else if resp.hovered() { p.card_hover } else { p.card };
-    ui.painter().rect(r, 14.0, fill, Stroke::new(1.0, if on_ { Color32::TRANSPARENT } else { p.line }), StrokeKind::Inside);
+    let fill = if on_ {
+        p.accent
+    } else if resp.hovered() {
+        p.card_hover
+    } else {
+        p.card
+    };
+    ui.painter().rect(
+        r,
+        14.0,
+        fill,
+        Stroke::new(1.0, if on_ { Color32::TRANSPARENT } else { p.line }),
+        StrokeKind::Inside,
+    );
     let mut x = r.left() + 11.0;
     if let Some(c) = dot {
-        ui.painter().circle_filled(pos2(x + 4.0, r.center().y), 4.0, c);
+        ui.painter()
+            .circle_filled(pos2(x + 4.0, r.center().y), 4.0, c);
         x += dw;
     }
-    ui.painter().galley(pos2(x, r.center().y - g.size().y / 2.0), g, if on_ { p.on_accent() } else { p.dim });
+    ui.painter().galley(
+        pos2(x, r.center().y - g.size().y / 2.0),
+        g,
+        if on_ { p.on_accent() } else { p.dim },
+    );
     mark(&resp, label);
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 /// An entry in a side list.
-pub fn nav(ui: &mut Ui, p: &Pal, ch: char, label: &str, count: Option<usize>, selected: bool, tint: Option<Color32>) -> Response {
+pub fn nav(
+    ui: &mut Ui,
+    p: &Pal,
+    ch: char,
+    label: &str,
+    count: Option<usize>,
+    selected: bool,
+    tint: Option<Color32>,
+) -> Response {
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
     if selected {
         ui.painter().rect_filled(r, 9.0, p.accent_soft());
@@ -531,15 +861,73 @@ pub fn nav(ui: &mut Ui, p: &Pal, ch: char, label: &str, count: Option<usize>, se
         ui.painter().rect_filled(r, 9.0, p.card_hover);
     }
     let ink = if selected { p.text } else { p.dim };
-    icon_at(ui, pos2(r.left() + 22.0, r.center().y), ch, 15.0, tint.unwrap_or(if selected { p.accent } else { p.dim }));
+    icon_at(
+        ui,
+        pos2(r.left() + 22.0, r.center().y),
+        ch,
+        15.0,
+        tint.unwrap_or(if selected { p.accent } else { p.dim }),
+    );
     let room = r.width() - 40.0 - if count.is_some() { 44.0 } else { 10.0 };
     let font = if selected { bold(p, 0.0) } else { body(p, 0.0) };
-    one_line(ui, pos2(r.left() + 40.0, r.center().y), label, font, ink, room);
+    one_line(
+        ui,
+        pos2(r.left() + 40.0, r.center().y),
+        label,
+        font,
+        ink,
+        room,
+    );
     if let Some(n) = count {
-        ui.painter().text(pos2(r.right() - 12.0, r.center().y), Align2::RIGHT_CENTER, n, body(p, -2.0), p.faint);
+        ui.painter().text(
+            pos2(r.right() - 12.0, r.center().y),
+            Align2::RIGHT_CENTER,
+            n,
+            body(p, -2.0),
+            p.faint,
+        );
     }
     mark(&resp, label);
     resp.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// Lets an entry be dragged to another place in its list. Dropping something on this one gives
+/// what was dropped, and whether it belongs after this entry rather than before it.
+pub fn reorder(
+    ui: &Ui,
+    p: &Pal,
+    handle: &Response,
+    key: &str,
+    row: Rect,
+) -> Option<(String, bool)> {
+    if handle.drag_started() {
+        egui::DragAndDrop::set_payload(ui.ctx(), key.to_string());
+    }
+    if handle.dragged() {
+        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+        ui.painter()
+            .rect_stroke(row, 9.0, Stroke::new(1.5, p.accent), StrokeKind::Inside);
+    }
+    let at = ui
+        .ctx()
+        .pointer_interact_pos()
+        .filter(|at| row.expand2(vec2(0.0, 3.0)).contains(*at) && ui.clip_rect().contains(*at))?;
+    let moving = egui::DragAndDrop::payload::<String>(ui.ctx())?;
+    let after = at.y > row.center().y;
+    if *moving != key {
+        let y = if after {
+            row.bottom() + 2.0
+        } else {
+            row.top() - 2.0
+        };
+        ui.painter()
+            .hline(row.x_range(), y, Stroke::new(2.0, p.accent));
+    }
+    if !ui.input(|i| i.pointer.any_released()) {
+        return None;
+    }
+    egui::DragAndDrop::clear_payload(ui.ctx());
+    (*moving != key).then(|| (moving.to_string(), after))
 }
 
 /// One line of text, cut with … when it is too long; `at` is the left middle.
@@ -570,16 +958,24 @@ pub fn row(ui: &mut Ui, p: &Pal, title: &str, about: &str, add: impl FnOnce(&mut
     card(ui, p, |ui| {
         ui.horizontal(|ui| {
             let full = ui.available_width();
-            ui.allocate_ui_with_layout(vec2((full * 0.5).max(180.0), 38.0), Layout::top_down(Align::Min), |ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                if about.is_empty() {
-                    ui.add_space(8.0);
-                }
-                ui.label(egui::RichText::new(title).font(body(p, 0.0)).color(p.text));
-                if !about.is_empty() {
-                    ui.label(egui::RichText::new(about).font(body(p, -2.0)).color(p.faint));
-                }
-            });
+            ui.allocate_ui_with_layout(
+                vec2((full * 0.5).max(180.0), 38.0),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    if about.is_empty() {
+                        ui.add_space(8.0);
+                    }
+                    ui.label(egui::RichText::new(title).font(body(p, 0.0)).color(p.text));
+                    if !about.is_empty() {
+                        ui.label(
+                            egui::RichText::new(about)
+                                .font(body(p, -2.0))
+                                .color(p.faint),
+                        );
+                    }
+                },
+            );
             ui.with_layout(Layout::right_to_left(Align::Center), add);
         });
     });
@@ -595,22 +991,54 @@ pub fn dim(ui: &mut Ui, p: &Pal, text: impl Into<String>) -> Response {
 }
 
 /// A search or name field in the same glass look.
-pub fn field(ui: &mut Ui, p: &Pal, text: &mut String, hint: &str, icon: Option<char>, width: f32, id: egui::Id) -> Response {
+pub fn field(
+    ui: &mut Ui,
+    p: &Pal,
+    text: &mut String,
+    hint: &str,
+    icon: Option<char>,
+    width: f32,
+    id: egui::Id,
+) -> Response {
     let h = 36.0;
     let (r, _) = ui.allocate_exact_size(vec2(width, h), Sense::hover());
     let focus = ui.memory(|m| m.has_focus(id));
-    let bg = if p.dark { Color32::from_black_alpha(70) } else { Color32::from_white_alpha(200) };
+    let bg = if p.dark {
+        Color32::from_black_alpha(70)
+    } else {
+        Color32::from_white_alpha(200)
+    };
     let line = if focus { alpha(p.accent, 190) } else { p.line };
-    ui.painter().rect(r, 10.0, bg, Stroke::new(if focus { 1.5 } else { 1.0 }, line), StrokeKind::Inside);
+    ui.painter().rect(
+        r,
+        10.0,
+        bg,
+        Stroke::new(if focus { 1.5 } else { 1.0 }, line),
+        StrokeKind::Inside,
+    );
     let mut inner = r.shrink2(vec2(12.0, 0.0));
     if let Some(c) = icon {
-        icon_at(ui, pos2(r.left() + 19.0, r.center().y), c, 14.0, if focus { p.accent } else { p.faint });
+        icon_at(
+            ui,
+            pos2(r.left() + 19.0, r.center().y),
+            c,
+            14.0,
+            if focus { p.accent } else { p.faint },
+        );
         inner.min.x = r.left() + 36.0;
     }
     // The text box is only as tall as its line, so it sits in the middle.
-    let line_h = ui.painter().layout_no_wrap("Ag".into(), body(p, 0.0), p.text).size().y;
+    let line_h = ui
+        .painter()
+        .layout_no_wrap("Ag".into(), body(p, 0.0), p.text)
+        .size()
+        .y;
     inner = Rect::from_center_size(inner.center(), vec2(inner.width(), line_h));
-    let mut child = ui.new_child(UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)));
+    let mut child = ui.new_child(
+        UiBuilder::new()
+            .max_rect(inner)
+            .layout(Layout::left_to_right(Align::Center)),
+    );
     child.add(
         egui::TextEdit::singleline(text)
             .id(id)
@@ -627,7 +1055,7 @@ pub fn field(ui: &mut Ui, p: &Pal, text: &mut String, hint: &str, icon: Option<c
 
 /// "3 min ago" for a time in seconds.
 pub fn ago(t: i64) -> String {
-    let d = (crate::store::now() - t).max(0);
+    let d = (crate::engine::store::now() - t).max(0);
     match d {
         0..=59 => "just now".into(),
         60..=3599 => format!("{} min ago", d / 60),
@@ -680,8 +1108,16 @@ pub fn tile(ui: &Ui, p: &Pal, c: &Clip, r: Rect, tex: Option<&egui::TextureHandl
             painter.add(sh);
         }
         (Kind::Color, _) => {
-            let col = parse_color(c.text.trim()).map(|[r, g, b]| Color32::from_rgb(r, g, b)).unwrap_or(p.accent);
-            painter.rect(r, 8.0, col, Stroke::new(1.0, alpha(Color32::WHITE, 70)), StrokeKind::Inside);
+            let col = parse_color(c.text.trim())
+                .map(|[r, g, b]| Color32::from_rgb(r, g, b))
+                .unwrap_or(p.accent);
+            painter.rect(
+                r,
+                8.0,
+                col,
+                Stroke::new(1.0, alpha(Color32::WHITE, 70)),
+                StrokeKind::Inside,
+            );
         }
         _ => {
             let col = match c.kind {
@@ -690,9 +1126,19 @@ pub fn tile(ui: &Ui, p: &Pal, c: &Clip, r: Rect, tex: Option<&egui::TextureHandl
                 Kind::Image => Color32::from_rgb(190, 130, 240),
                 _ => p.accent,
             };
-            let ink = if p.dark { mix(col, Color32::WHITE, 0.25) } else { mix(col, Color32::BLACK, 0.3) };
+            let ink = if p.dark {
+                mix(col, Color32::WHITE, 0.25)
+            } else {
+                mix(col, Color32::BLACK, 0.3)
+            };
             painter.rect_filled(r, 8.0, alpha(col, 44));
-            icon_at(ui, r.center(), kind_icon(c.kind), (r.height() * 0.42).clamp(12.0, 18.0), ink);
+            icon_at(
+                ui,
+                r.center(),
+                kind_icon(c.kind),
+                (r.height() * 0.42).clamp(12.0, 18.0),
+                ink,
+            );
         }
     }
 }
@@ -717,7 +1163,12 @@ fn texture(ctx: &egui::Context, name: String, png: &[u8], max: u32) -> Option<eg
 }
 
 impl Pictures {
-    pub fn small(&mut self, ctx: &egui::Context, s: &crate::shared::Shared, id: i64) -> Option<&egui::TextureHandle> {
+    pub fn small(
+        &mut self,
+        ctx: &egui::Context,
+        s: &crate::engine::shared::Shared,
+        id: i64,
+    ) -> Option<&egui::TextureHandle> {
         if !self.small.contains_key(&id) {
             if self.small.len() > 300 {
                 self.small.clear();
@@ -729,7 +1180,12 @@ impl Pictures {
         self.small.get(&id)
     }
 
-    pub fn large(&mut self, ctx: &egui::Context, s: &crate::shared::Shared, id: i64) -> Option<&egui::TextureHandle> {
+    pub fn large(
+        &mut self,
+        ctx: &egui::Context,
+        s: &crate::engine::shared::Shared,
+        id: i64,
+    ) -> Option<&egui::TextureHandle> {
         if self.large.as_ref().map(|l| l.0) != Some(id) {
             let png = s.store.lock().png(id)?;
             let t = texture(ctx, format!("picture{id}"), &png, 1600)?;
@@ -771,10 +1227,24 @@ pub fn caption_buttons(ui: &mut Ui, p: &Pal, bar: Rect, resizable: bool) -> bool
         mark(&resp, name);
         let red = ch == ic::CLOSE;
         if resp.hovered() {
-            let fill = if red { Color32::from_rgb(214, 50, 62) } else { p.card_hover };
+            let fill = if red {
+                Color32::from_rgb(214, 50, 62)
+            } else {
+                p.card_hover
+            };
             ui.painter().rect_filled(r, 7.0, fill);
         }
-        icon_at(ui, r.center(), ch, 10.0, if red && resp.hovered() { Color32::WHITE } else { p.dim });
+        icon_at(
+            ui,
+            r.center(),
+            ch,
+            10.0,
+            if red && resp.hovered() {
+                Color32::WHITE
+            } else {
+                p.dim
+            },
+        );
         resp.clicked()
     };
     if b(ui, ic::CLOSE, "Close") {
@@ -796,9 +1266,16 @@ pub fn resize_edges(ui: &Ui, rect: Rect) {
     if ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
         return;
     }
-    let Some(m) = ctx.input(|i| i.pointer.hover_pos()) else { return };
+    let Some(m) = ctx.input(|i| i.pointer.hover_pos()) else {
+        return;
+    };
     let e = 5.0;
-    let (l, r, t, b) = (m.x < rect.left() + e, m.x > rect.right() - e, m.y < rect.top() + e, m.y > rect.bottom() - e);
+    let (l, r, t, b) = (
+        m.x < rect.left() + e,
+        m.x > rect.right() - e,
+        m.y < rect.top() + e,
+        m.y > rect.bottom() - e,
+    );
     let (d, c) = match (l, r, t, b) {
         (true, _, true, _) => (D::NorthWest, CursorIcon::ResizeNwSe),
         (_, true, _, true) => (D::SouthEast, CursorIcon::ResizeNwSe),
@@ -813,5 +1290,102 @@ pub fn resize_edges(ui: &Ui, rect: Rect) {
     ctx.set_cursor_icon(c);
     if ctx.input(|i| i.pointer.primary_pressed()) {
         ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(d));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::shared::Shared;
+    use crate::engine::store::Store;
+    use egui::{Event, Modifiers, PointerButton, RawInput};
+
+    fn frame(ctx: &egui::Context, s: &Arc<Shared>, lib: &mut library::Library, events: Vec<Event>) {
+        let p = Pal::new(&s.cfg(), true, true);
+        let rect = Rect::from_min_size(Pos2::ZERO, vec2(1120.0, 720.0));
+        let input = RawInput {
+            screen_rect: Some(rect),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            lib.ui(ui, s, &p, rect);
+        });
+        // Nothing is drawn.
+        out.textures_delta.clear();
+    }
+
+    fn press(pos: Pos2, pressed: bool) -> Event {
+        Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        }
+    }
+
+    /// Places as in the usual window: the first entry is at 103, each is 38 tall.
+    fn entry(n: usize) -> Pos2 {
+        pos2(100.0, 103.0 + 38.0 * n as f32)
+    }
+
+    fn library() -> (egui::Context, Arc<Shared>, library::Library) {
+        let ctx = egui::Context::default();
+        fonts(&ctx);
+        let st = Store::memory().unwrap();
+        st.fill_sample();
+        let s = Shared::new(Config::default(), st, true);
+        let mut lib = library::Library::default();
+        for _ in 0..3 {
+            frame(&ctx, &s, &mut lib, vec![]);
+        }
+        (ctx, s, lib)
+    }
+
+    fn keys(s: &Shared) -> Vec<String> {
+        crate::engine::categories::shown(&s.cfg().categories, &s.folders())
+            .into_iter()
+            .map(|c| c.key)
+            .collect()
+    }
+
+    #[test]
+    fn a_folder_can_be_dragged_above_a_built_in_category() {
+        let (ctx, s, mut lib) = library();
+        let (from, to) = (entry(7), entry(1) - vec2(0.0, 8.0));
+        assert_eq!(keys(&s)[7], "folder:1");
+        frame(&ctx, &s, &mut lib, vec![Event::PointerMoved(from)]);
+        frame(&ctx, &s, &mut lib, vec![press(from, true)]);
+        for k in 1..=5 {
+            frame(
+                &ctx,
+                &s,
+                &mut lib,
+                vec![Event::PointerMoved(from + (to - from) * (k as f32 / 5.0))],
+            );
+        }
+        frame(&ctx, &s, &mut lib, vec![press(to, false)]);
+        assert_eq!(keys(&s)[..3], ["all", "folder:1", "pinned"]);
+    }
+
+    #[test]
+    fn a_click_on_a_category_opens_it_and_moves_nothing() {
+        let (ctx, s, mut lib) = library();
+        let at = entry(6);
+        frame(&ctx, &s, &mut lib, vec![Event::PointerMoved(at)]);
+        frame(&ctx, &s, &mut lib, vec![press(at, true)]);
+        frame(&ctx, &s, &mut lib, vec![press(at, false)]);
+        assert_eq!(lib.filter(), Filter::Kind(Kind::Color));
+        assert!(s.cfg().categories.order.is_empty());
+    }
+
+    #[test]
+    fn hiding_the_open_category_goes_back_to_all_clips() {
+        let (ctx, s, mut lib) = library();
+        lib.open(Filter::Kind(Kind::Files));
+        s.change_cfg(|c| crate::engine::categories::set_hidden(&mut c.categories, "files", true));
+        frame(&ctx, &s, &mut lib, vec![]);
+        assert_eq!(lib.filter(), Filter::All);
+        assert!(!keys(&s).contains(&"files".to_string()));
     }
 }
