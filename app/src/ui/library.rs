@@ -653,10 +653,8 @@ impl Library {
             ui.horizontal(|ui| {
                 let id = Id::unique(("title", c.id));
                 let w = ui.available_width() - 120.0;
-                if let Some((_, title, _)) = &mut self.edit {
-                    if t::field(ui, p, title, "Add a title", Some(ic::RENAME), w, id).changed() {
+                if let Some((_, title, _)) = &mut self.edit && t::field(ui, p, title, "Add a title", Some(ic::RENAME), w, id).changed() {
                         s.with_store(|st| st.set_title(c.id, title.trim()));
-                    }
                 }
                 ui.spacing_mut().item_spacing.x = 4.0;
                 let pin = t::icon_button_c(ui, p, if c.pinned { ic::UNPIN } else { ic::PIN }, if c.pinned { "Unpin" } else { "Pin" }, if c.pinned { p.accent } else { p.dim });
@@ -751,19 +749,15 @@ impl Library {
                         }
                     }
                     Kind::Files => {
-                        if t::button(ui, p, Some(ic::FOLDER), "Show in folder", Look::Quiet).clicked() {
-                            if let Some(f) = c.text.lines().next() {
+                        if t::button(ui, p, Some(ic::FOLDER), "Show in folder", Look::Quiet).clicked() && let Some(f) = c.text.lines().next() {
                                 win::reveal(f);
-                            }
                         }
                     }
                 }
-                if let Some((id, old)) = self.undo.clone() {
-                    if id == c.id && t::button(ui, p, None, "Undo", Look::Quiet).clicked() {
+                if let Some((id, old)) = self.undo.clone() && id == c.id && t::button(ui, p, None, "Undo", Look::Quiet).clicked() {
                         s.with_store(|st| st.set_text(id, &old));
                         self.edit = None;
                         self.undo = None;
-                    }
                 }
             });
         });

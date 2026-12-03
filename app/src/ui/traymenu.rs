@@ -104,11 +104,11 @@ impl Menu {
                 let s = s.clone();
                 go = Some(Box::new(move || win::quit(&s)));
             }
-            if let Some(f) = go {
-                if !s.demo {
-                    win::hide_menu(s);
-                    f();
-                }
+            if let Some(f) = go
+                && !s.demo
+            {
+                win::hide_menu(s);
+                f();
             }
         });
     }

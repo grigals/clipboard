@@ -59,7 +59,7 @@ fn wide(s: &str) -> Vec<u8> {
 }
 
 fn pad4(v: &mut Vec<u8>) {
-    while v.len() % 4 != 0 {
+    while !v.len().is_multiple_of(4) {
         v.push(0);
     }
 }
@@ -182,7 +182,7 @@ fn object(machine: u16, items: &[(u32, u32, Vec<u8>)]) -> Vec<u8> {
     }
     for i in items {
         s.extend(&i.2);
-        while s.len() % 8 != 0 {
+        while !s.len().is_multiple_of(8) {
             s.push(0);
         }
     }

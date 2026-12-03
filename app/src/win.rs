@@ -285,10 +285,10 @@ fn captured(hwnd: HWND, s: &Shared) {
             honour_private: cfg.privacy.honour_private,
             max_image: cfg.history.max_image_mb as usize * 1024 * 1024,
         };
-        if let Some(raw) = clipboard::read(hwnd, &want) {
-            if let Some(tx) = CAPTURES.get() {
-                let _ = tx.lock().send((raw, friendly(&exe)));
-            }
+        if let Some(raw) = clipboard::read(hwnd, &want)
+            && let Some(tx) = CAPTURES.get()
+        {
+            let _ = tx.lock().send((raw, friendly(&exe)));
         }
     }
 }

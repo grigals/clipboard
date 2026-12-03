@@ -170,10 +170,10 @@ impl Popup {
             self.scroll = true;
         }
         self.sel = self.sel.min(n.saturating_sub(1));
-        if let Some((plain, paste)) = enter {
-            if let Some(c) = self.list.get(self.sel) {
-                act = Some(Act::Use(c.id, plain, paste));
-            }
+        if let Some((plain, paste)) = enter
+            && let Some(c) = self.list.get(self.sel)
+        {
+            act = Some(Act::Use(c.id, plain, paste));
         }
         if let Some(c) = quick.and_then(|n| self.list.get(n)) {
             act = Some(Act::Use(c.id, false, true));
@@ -425,11 +425,11 @@ impl Popup {
             });
             ctx.data_mut(|d| d.insert_temp(Id::unique("popup-off"), out.state.clamped_offset().y));
         });
-        if let Some(i) = hovered_sel {
-            if self.sel != i {
-                self.sel = i;
-                ctx.request_repaint();
-            }
+        if let Some(i) = hovered_sel
+            && self.sel != i
+        {
+            self.sel = i;
+            ctx.request_repaint();
         }
         if show_preview && !empty {
             let r = Rect::from_min_max(pos2(left.right() + 8.0, mid.top()), mid.max);

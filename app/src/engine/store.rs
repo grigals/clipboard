@@ -268,18 +268,18 @@ impl Store {
             return Ok(id);
         }
         let (mut w, mut h, mut thumb) = (0u32, 0u32, None);
-        if let Some(png) = &c.png {
-            if let Ok(img) = image::load_from_memory(png) {
-                w = img.width();
-                h = img.height();
-                let mut out = std::io::Cursor::new(Vec::new());
-                if img
-                    .thumbnail(320, 320)
-                    .write_to(&mut out, image::ImageFormat::Png)
-                    .is_ok()
-                {
-                    thumb = Some(out.into_inner());
-                }
+        if let Some(png) = &c.png
+            && let Ok(img) = image::load_from_memory(png)
+        {
+            w = img.width();
+            h = img.height();
+            let mut out = std::io::Cursor::new(Vec::new());
+            if img
+                .thumbnail(320, 320)
+                .write_to(&mut out, image::ImageFormat::Png)
+                .is_ok()
+            {
+                thumb = Some(out.into_inner());
             }
         }
         let size = c.png.as_ref().map_or(c.text.len(), Vec::len) as i64;
