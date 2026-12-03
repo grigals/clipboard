@@ -1,0 +1,225 @@
+//! Installing and removing PasteHistory. The program is its own setup: no administrator needed,
+//! everything goes into the person's own folders.
+
+use crate::win;
+use std::path::{Path, PathBuf};
+
+const UNINSTALL_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PasteHistory";
+const EXE: &str = "PasteHistory.exe";
+
+#[derive(Clone, Debug)]
+pub struct Options {
+    pub desktop: bool,
+    pub autostart: bool,
+    pub launch: bool,
+}
+
+pub fn install_dir() -> PathBuf {
+    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_else(|| ".".into())).join("Programs").join("PasteHistory")
+}
+
+fn folder(var: &str, rest: &str) -> PathBuf {
+    PathBuf::from(std::env::var_os(var).unwrap_or_default()).join(rest)
+}
+fn start_menu_link() -> PathBuf {
+    folder("APPDATA", "Microsoft\\Windows\\Start Menu\\Programs\\PasteHistory.lnk")
+}
+fn desktop_link() -> PathBuf {
+    // The desktop may have been moved (OneDrive), so Windows is asked first.
+    let moved = win::read_string(
+        windows_sys::Win32::System::Registry::HKEY_CURRENT_USER,
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Folders",
+        "Desktop",
+    );
+    moved.map(PathBuf::from).unwrap_or_else(|| folder("USERPROFILE", "Desktop")).join("PasteHistory.lnk")
+}
+
+/// Was an earlier version installed here?
+pub fn installed() -> bool {
+    install_dir().join(EXE).exists()
+}
+
+fn autostart_on() -> bool {
+    win::read_string(
+        windows_sys::Win32::System::Registry::HKEY_CURRENT_USER,
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+        "PasteHistory",
+    )
+    .is_some()
+}
+
+/// What an update keeps: the choices made the first time.
+pub fn kept_options() -> Options {
+    Options { desktop: desktop_link().exists(), autostart: autostart_on(), launch: true }
+}
+
+/// Copies the program. A running old copy can be renamed but not overwritten, so it steps aside.
+pub fn copy_program(from: &Path, dir: &Path) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("Couldn't create the folder: {e}"))?;
+    let to = dir.join(EXE);
+    let same = matches!((from.canonicalize(), to.canonicalize()), (Ok(a), Ok(b)) if a == b);
+    if same {
+        return Ok(to);
+    }
+    let old = dir.join("PasteHistory.old.exe");
+    let new = dir.join("PasteHistory.new.exe");
+    std::fs::copy(from, &new).map_err(|e| format!("Couldn't copy the program: {e}"))?;
+    let _ = std::fs::remove_file(&old);
+    if to.exists() {
+        std::fs::rename(&to, &old).map_err(|e| format!("Couldn't replace the old version: {e}"))?;
+    }
+    if let Err(e) = std::fs::rename(&new, &to) {
+        // Put the old version back rather than leave nothing.
+        let _ = std::fs::rename(&old, &to);
+        return Err(format!("Couldn't put the new version in place: {e}"));
+    }
+    let _ = std::fs::remove_file(&old);
+    Ok(to)
+}
+
+fn shortcut(link: &Path, target: &Path) -> Result<(), String> {
+    use windows::core::{Interface, HSTRING};
+    use windows::Win32::System::Com::*;
+    use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let run = || -> windows::core::Result<()> {
+            let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+            l.SetPath(&HSTRING::from(target.as_os_str()))?;
+            if let Some(d) = target.parent() {
+                l.SetWorkingDirectory(&HSTRING::from(d.as_os_str()))?;
+            }
+            l.SetDescription(&HSTRING::from("Clipboard history and saved clips"))?;
+            let f: IPersistFile = l.cast()?;
+            f.Save(&HSTRING::from(link.as_os_str()), true)
+        };
+        run().map_err(|e| format!("Couldn't create a shortcut: {}", e.message()))
+    }
+}
+
+fn register(exe: &Path) {
+    let kb = std::fs::metadata(exe).map(|m| (m.len() / 1024) as u32).unwrap_or(0);
+    let exe_s = exe.display().to_string();
+    let dir = exe.parent().map(|p| p.display().to_string()).unwrap_or_default();
+    for (n, v) in [
+        ("DisplayName", "PasteHistory".to_string()),
+        ("DisplayVersion", crate::update::VERSION.to_string()),
+        ("DisplayIcon", exe_s.clone()),
+        ("Publisher", "PasteHistory".to_string()),
+        ("InstallLocation", dir),
+        ("UninstallString", format!("\"{exe_s}\" --uninstall")),
+        ("QuietUninstallString", format!("\"{exe_s}\" --uninstall --silent")),
+    ] {
+        win::write_string(UNINSTALL_KEY, n, &v);
+    }
+    win::write_number(UNINSTALL_KEY, "NoModify", 1);
+    win::write_number(UNINSTALL_KEY, "NoRepair", 1);
+    win::write_number(UNINSTALL_KEY, "EstimatedSize", kb);
+}
+
+pub fn install(o: &Options) -> Result<PathBuf, String> {
+    if !win::close_running() {
+        return Err("PasteHistory is still running. Close it and try again.".into());
+    }
+    let me = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = copy_program(&me, &install_dir())?;
+    if let Some(d) = start_menu_link().parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    shortcut(&start_menu_link(), &exe)?;
+    if o.desktop {
+        shortcut(&desktop_link(), &exe)?;
+    }
+    if o.autostart {
+        win::autostart_at(&exe);
+        remember_autostart();
+    }
+    register(&exe);
+    Ok(exe)
+}
+
+/// Keeps the switch in Settings true to what the setup did.
+fn remember_autostart() {
+    let p = crate::config::config_path();
+    if let Ok(mut c) = crate::config::Config::load(&p) {
+        c.general.start_with_windows = true;
+        let _ = c.save(&p);
+    }
+}
+
+pub fn launch(exe: &Path) {
+    let _ = std::process::Command::new(exe).spawn();
+}
+
+/// Deletes only files PasteHistory itself made; the folders go only when that leaves them empty.
+pub fn remove_data(dir: &Path) {
+    for f in ["config.toml", "config.toml.tmp", "clips.db", "clips.db-wal", "clips.db-shm"] {
+        let _ = std::fs::remove_file(dir.join(f));
+    }
+    let up = dir.join("updates");
+    if let Ok(list) = std::fs::read_dir(&up) {
+        for e in list.flatten() {
+            let n = e.file_name().to_string_lossy().to_string();
+            if n == "download.part" || (n.starts_with("PasteHistory-Setup-") && n.ends_with(".exe")) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+    let _ = std::fs::remove_dir(&up);
+    let _ = std::fs::remove_dir(dir);
+}
+
+pub fn uninstall(delete_clips: bool) -> Result<(), String> {
+    if !win::close_running() {
+        return Err("PasteHistory is still running. Close it and try again.".into());
+    }
+    let _ = std::fs::remove_file(start_menu_link());
+    let _ = std::fs::remove_file(desktop_link());
+    win::autostart(false);
+    win::delete_key(UNINSTALL_KEY);
+    if delete_clips {
+        remove_data(&crate::config::data_dir());
+    }
+    Ok(())
+}
+
+/// A running program can't delete itself; a short hidden command does it once this one ends.
+pub fn remove_self() {
+    use std::os::windows::process::CommandExt;
+    let dir = install_dir();
+    let Ok(me) = std::env::current_exe() else { return };
+    if me.parent().and_then(|p| p.canonicalize().ok()) != dir.canonicalize().ok() {
+        return;
+    }
+    let exe = dir.join(EXE);
+    let cmd = format!("/d /c ping -n 4 127.0.0.1 >nul & del /f /q \"{}\" & rmdir \"{}\"", exe.display(), dir.display());
+    let _ = std::process::Command::new("cmd.exe").raw_arg(cmd).current_dir(std::env::temp_dir()).creation_flags(0x0800_0000).spawn();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copies_replaces_and_cleans_up() {
+        let t = std::env::temp_dir().join(format!("pastehistory-inst-{}", std::process::id()));
+        let dir = t.join("prog");
+        std::fs::create_dir_all(&t).unwrap();
+        let a = t.join("a.exe");
+        std::fs::write(&a, b"one").unwrap();
+        let exe = copy_program(&a, &dir).unwrap();
+        assert_eq!(std::fs::read(&exe).unwrap(), b"one");
+        std::fs::write(&a, b"two").unwrap();
+        copy_program(&a, &dir).unwrap();
+        assert_eq!(std::fs::read(&exe).unwrap(), b"two");
+        assert!(copy_program(&exe, &dir).is_ok());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let data = t.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("clips.db"), b"x").unwrap();
+        std::fs::write(data.join("mine.txt"), b"x").unwrap();
+        remove_data(&data);
+        assert!(!data.join("clips.db").exists() && data.join("mine.txt").exists());
+        let _ = std::fs::remove_dir_all(t);
+    }
+}

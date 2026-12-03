@@ -1,0 +1,106 @@
+<div align="center">
+
+<img src="assets/icon.png" width="96" alt="PasteHistory icon">
+
+# PasteHistory
+
+**Everything you copied, one shortcut away.**
+
+A fast, modern clipboard manager for Windows, written in Rust.
+
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-5B8CFF)](LICENSE)
+![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-5B8CFF)
+![Rust](https://img.shields.io/badge/Rust-2021-B06BFF)
+
+<img src="docs/demo.gif" alt="Ctrl+Shift+V opens PasteHistory, typing report finds a clip, and Enter pastes it into a message">
+
+</div>
+
+## What it does
+
+- **Remembers what you copy** – text, links, images, files and colours, all searchable.
+- **Pastes from a popup** – press `Ctrl+Shift+V` anywhere, type to search, press `Enter`.
+- **Keeps what matters** – pin clips or sort them into coloured folders.
+- **Works on text** – change case, sort lines, tidy spaces, format JSON, or join several clips.
+- **Looks at home on Windows** – light and dark, your accent colour, and optional Acrylic or Mica glass.
+- **Stays on your PC** – no account and no cloud.
+
+## Paste without leaving the keyboard
+
+<img src="docs/popup.png" alt="The paste popup with search, filters, folders and a preview">
+
+| Keys | Action |
+| --- | --- |
+| `Ctrl+Shift+V` | Open the popup (you can change this) |
+| `Enter` | Paste |
+| `Shift+Enter` | Paste as plain text |
+| `Ctrl+1` – `Ctrl+9` | Paste one of the first nine |
+| `Tab` | Next list or folder |
+| `Ctrl+P` | Pin |
+
+While PasteHistory runs, `Ctrl+Shift+V` opens it in every program, including those that use these keys for plain-text paste. Choose other keys in Settings › Shortcuts.
+
+## A library for everything
+
+<img src="docs/library.png" alt="The library showing a copied image">
+
+## Private when you need it
+
+<img src="docs/incognito.png" alt="The Incognito copying switch and its explanation">
+
+- **Incognito copying** – switch it on and nothing you copy is saved until you switch it off.
+- **Password managers** – copies they mark as private are skipped.
+- **Excluded programs** – choose programs that are never recorded.
+- **Limits** – set how many clips to keep and for how long, or clear the history on exit.
+
+PasteHistory goes online only to look for updates, which you can turn off, or when you press Translate, which opens Google Translate in your browser with that text. The history is stored **unencrypted** in your Windows profile; see [SECURITY.md](SECURITY.md).
+
+## Make it yours
+
+<img src="docs/themes.png" alt="The library in the light and dark themes">
+
+<img src="docs/appearance.png" alt="Theme, glass, tint and accent colour settings">
+
+Settings apply at once. They also live in `%APPDATA%\PasteHistory\config.toml` (beside the program in the portable version), and changes saved there are picked up right away.
+
+## Install
+
+Releases offer two downloads:
+
+- **Setup** – `PasteHistory-Setup-x.y.z.exe` installs for you only, without an administrator. Remove it in Windows Settings › Apps.
+- **Portable** – unzip `PasteHistory-Portable-x.y.z.zip` and run it; clips and settings stay in that folder.
+
+The setup isn't signed yet, so Windows SmartScreen may ask for confirmation the first time.
+
+## Build
+
+With the usual Rust toolchain for Windows:
+
+```
+cargo build --release --locked
+```
+
+Without the Visual C++ tools, the self-contained `x86_64-pc-windows-gnu` toolchain works together with `tools/importlib` in place of `dlltool` (`-Cdlltool=…`).
+
+<details>
+<summary>Pictures and releases</summary>
+
+`python scripts/pictures.py` redraws the pictures and the GIF on this page (it needs Pillow, NumPy and ffmpeg). It uses the program's `--screenshot` mode, which shows invented clips and never touches your history.
+
+To make a release, set `version` in `Cargo.toml`, build once, commit (with `Cargo.lock`), then push a tag with the same version, such as `v0.2.0`. The workflow tests, builds and publishes it. Programs built that way look for updates in the repository they came from and check every download against GitHub's SHA-256 digest.
+
+</details>
+
+## Contributing
+
+Bug reports and ideas are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Please never attach your own clips. Report security problems as described in [SECURITY.md](SECURITY.md).
+
+## Disclaimer
+
+PasteHistory is provided **as is**, without warranty of any kind, and you use it at your own risk. A clipboard history can contain passwords and other private data; you decide what is recorded and who can use your PC. The authors aren't liable for lost, exposed or damaged data. The full terms are in the [licence](LICENSE).
+
+PasteHistory isn't affiliated with or endorsed by Microsoft, Google or any other company. Product names belong to their owners.
+
+## Licence
+
+[MIT](LICENSE). Built with [egui](https://github.com/emilk/egui) and other open-source packages, listed with their licences in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).

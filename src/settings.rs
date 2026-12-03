@@ -1,0 +1,554 @@
+//! The configurator.
+
+use crate::config::{Config, Glass, Place, ThemeMode};
+use crate::shared::Shared;
+use crate::theme::{self as t, ic, Look, Pal};
+use crate::update::{self, UpdateState};
+use crate::win;
+use egui::{pos2, vec2, Align, Color32, Id, Layout, Rect, RichText, Sense, Stroke, Ui, UiBuilder};
+use std::sync::Arc;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Page {
+    General,
+    Shortcuts,
+    Popup,
+    Appearance,
+    History,
+    Privacy,
+    Updates,
+    Data,
+    About,
+}
+
+const PAGES: [(Page, char, &str, &str); 9] = [
+    (Page::General, ic::SETTINGS, "General", "How PasteHistory starts and behaves"),
+    (Page::Shortcuts, ic::KEYBOARD, "Shortcuts", "Keys that work in every program"),
+    (Page::Popup, ic::PASTE, "Popup", "The window that opens with your shortcut"),
+    (Page::Appearance, ic::BRUSH, "Appearance", "Glass, colours and text size"),
+    (Page::History, ic::HISTORY, "History", "What is recorded and for how long"),
+    (Page::Privacy, ic::SHIELD, "Privacy", "What PasteHistory should never record"),
+    (Page::Updates, ic::SYNC, "Updates", "New versions from GitHub"),
+    (Page::Data, ic::DATA, "Backup and files", "Your clips, your settings file"),
+    (Page::About, ic::INFO, "About", ""),
+];
+
+pub struct Settings {
+    pub page: Page,
+    recording: Option<usize>,
+    new_app: String,
+    repo: Option<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { page: Page::General, recording: None, new_app: String::new(), repo: None }
+    }
+}
+
+impl Settings {
+    pub fn at(page: Page) -> Settings {
+        Settings { page, ..Default::default() }
+    }
+
+    /// `true` when the person goes back to the library.
+    pub fn ui(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal, side: Rect, main: Rect) -> bool {
+        let mut back = false;
+        let before = self.page;
+        ui.scope_builder(UiBuilder::new().max_rect(Rect::from_min_max(side.min + vec2(12.0, 4.0), side.max - vec2(8.0, 8.0))), |ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            if t::nav(ui, p, ic::BACK, "Back to clips", None, false, None).clicked() {
+                back = true;
+            }
+            ui.add_space(8.0);
+            for (page, ch, name, _) in PAGES {
+                if t::nav(ui, p, ch, name, None, self.page == page, None).clicked() {
+                    self.page = page;
+                }
+            }
+        });
+        if self.recording.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape)) && ui.memory(|m| m.focused().is_none()) {
+            back = true;
+        }
+        if (back || before != self.page) && self.recording.take().is_some() {
+            win::post(s, win::WM_REKEY);
+        }
+        let r = Rect::from_min_max(main.min + vec2(4.0, 0.0), main.max - vec2(12.0, 12.0));
+        ui.painter().rect(
+            r,
+            14.0,
+            if p.dark { Color32::from_black_alpha(52) } else { Color32::from_white_alpha(120) },
+            Stroke::new(1.0, p.line),
+            egui::StrokeKind::Inside,
+        );
+        let (_, _, name, about) = PAGES.iter().copied().find(|x| x.0 == self.page).unwrap_or(PAGES[0]);
+        let inner = Rect::from_min_max(r.min + vec2(28.0, 20.0), r.max - vec2(10.0, 2.0));
+        ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
+            egui::ScrollArea::vertical().id_salt(("settings", name)).auto_shrink([false, false]).show(ui, |ui| {
+                ui.set_max_width((inner.width() - 18.0).min(820.0));
+                ui.label(RichText::new(name).font(t::bold(p, 9.0)).color(p.text));
+                if !about.is_empty() {
+                    t::dim(ui, p, about);
+                }
+                ui.add_space(8.0);
+                match self.page {
+                    Page::General => general(ui, s, p),
+                    Page::Shortcuts => self.shortcuts(ui, s, p),
+                    Page::Popup => popup(ui, s, p),
+                    Page::Appearance => appearance(ui, s, p),
+                    Page::History => history(ui, s, p),
+                    Page::Privacy => self.privacy(ui, s, p),
+                    Page::Updates => self.updates(ui, s, p),
+                    Page::Data => data(ui, s, p),
+                    Page::About => about_page(ui, s, p),
+                }
+                ui.add_space(20.0);
+            });
+        });
+        back
+    }
+
+    fn shortcuts(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+        let cfg = s.cfg();
+        let problems = s.hotkey_problems.lock().clone();
+        let rows = [
+            ("Open the popup", "Shows your clips beside the pointer", cfg.shortcuts.popup.clone()),
+            ("Paste as plain text", "Pastes what you copied last without its formatting", cfg.shortcuts.paste_plain.clone()),
+            ("Open the library", "Shows this window", cfg.shortcuts.library.clone()),
+            ("Screen snip", "Pick a part of the screen; the picture becomes a clip", cfg.shortcuts.screenshot.clone()),
+        ];
+        let mut set: Option<(usize, String)> = None;
+        for (i, (name, about, keys)) in rows.into_iter().enumerate() {
+            let bad = problems.contains(&keys);
+            let about = if bad { "Another program uses these keys. PasteHistory takes over once they are free." } else { about };
+            t::row(ui, p, name, about, |ui| {
+                let rec = self.recording == Some(i);
+                if rec {
+                    if t::button(ui, p, None, "Cancel", Look::Quiet).clicked() {
+                        self.recording = None;
+                        win::post(s, win::WM_REKEY);
+                    }
+                    ui.label(RichText::new("Press the keys…").color(p.accent));
+                } else {
+                    if !keys.is_empty() && t::icon_button(ui, p, ic::CLOSE, "Remove this shortcut").clicked() {
+                        set = Some((i, String::new()));
+                    }
+                    if t::button(ui, p, None, if keys.is_empty() { "Set keys" } else { "Change" }, Look::Quiet).clicked() {
+                        self.recording = Some(i);
+                        // The current shortcuts would fire instead of being recorded.
+                        win::post(s, win::WM_PAUSE_KEYS);
+                    }
+                    if !keys.is_empty() {
+                        if bad {
+                            t::icon_at(ui, pos2(ui.cursor().right() - 8.0, ui.cursor().center().y), ic::WARN, 14.0, p.warn);
+                            ui.add_space(24.0);
+                        }
+                        ui.scope(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            for k in keys.split('+').rev() {
+                                t::keycap(ui, p, k);
+                            }
+                        });
+                    }
+                }
+            });
+        }
+        if let Some(i) = self.recording {
+            ui.ctx().request_repaint();
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.recording = None;
+                win::post(s, win::WM_REKEY);
+            } else if ui.input(|i| i.viewport().focused.unwrap_or(false)) {
+                if let Some(k) = win::held_keys() {
+                    set = Some((i, k));
+                }
+            }
+        }
+        if let Some((i, k)) = set {
+            self.recording = None;
+            let all = [&cfg.shortcuts.popup, &cfg.shortcuts.paste_plain, &cfg.shortcuts.library, &cfg.shortcuts.screenshot];
+            if !k.is_empty() && all.iter().enumerate().any(|(j, x)| j != i && x.eq_ignore_ascii_case(&k)) {
+                s.toast(format!("{k} already does something else here"));
+            } else {
+                s.change_cfg(|c| {
+                    let x = &mut c.shortcuts;
+                    *[&mut x.popup, &mut x.paste_plain, &mut x.library, &mut x.screenshot][i] = k;
+                });
+            }
+            win::post(s, win::WM_REKEY);
+        }
+        ui.add_space(6.0);
+        t::heading(ui, p, "Inside the popup");
+        t::card(ui, p, |ui| {
+            for (k, what) in [
+                ("Enter", "Paste the chosen clip"),
+                ("Shift+Enter", "Paste it as plain text"),
+                ("Ctrl+Enter", "Only copy it"),
+                ("Ctrl+1–9", "Paste one of the first nine"),
+                ("Tab", "Next list or folder"),
+                ("Ctrl+P", "Pin or unpin"),
+                ("Ctrl+E", "Edit in the library"),
+                ("Ctrl+Delete", "Delete"),
+                ("Esc", "Clear the search, then close"),
+            ] {
+                ui.horizontal(|ui| {
+                    ui.allocate_ui_with_layout(vec2(150.0, 26.0), Layout::left_to_right(Align::Center), |ui| {
+                        ui.set_min_width(150.0);
+                        t::keycaps(ui, p, k)
+                    });
+                    ui.label(RichText::new(what).color(p.dim));
+                });
+            }
+        });
+    }
+
+    fn privacy(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+        switch(ui, s, p, "Incognito copying", "Nothing you copy is saved until you turn this off", |c| &mut c.privacy.incognito);
+        switch(ui, s, p, "Respect private copies", "Skips what password managers and browsers mark as private", |c| &mut c.privacy.honour_private);
+        switch(ui, s, p, "Clear the history when PasteHistory quits", "Pinned clips and folders stay", |c| &mut c.privacy.clear_on_exit);
+        t::heading(ui, p, "Never record from these programs");
+        t::card(ui, p, |ui| {
+            let apps = s.cfg().privacy.excluded_apps.clone();
+            let mut gone = None;
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                for (i, a) in apps.iter().enumerate() {
+                    if t::chip(ui, p, &format!("{a}   ×"), None, false).on_hover_text("Click to remove").clicked() {
+                        gone = Some(i);
+                    }
+                }
+            });
+            if let Some(i) = gone {
+                s.change_cfg(|c| {
+                    c.privacy.excluded_apps.remove(i);
+                });
+            }
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                let id = Id::unique("new-app");
+                t::field(ui, p, &mut self.new_app, "program.exe", None, 240.0, id);
+                let name = self.new_app.trim().to_lowercase();
+                let ok = !name.is_empty() && !apps.contains(&name);
+                let enter = ui.memory(|m| m.had_focus_last_frame(id)) && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let b = ui.add_enabled_ui(ok, |ui| t::button(ui, p, Some(ic::ADD), "Add", Look::Quiet)).inner;
+                if ok && (b.clicked() || enter) {
+                    let name = if name.ends_with(".exe") { name } else { format!("{name}.exe") };
+                    s.change_cfg(|c| c.privacy.excluded_apps.push(name));
+                    self.new_app.clear();
+                }
+            });
+        });
+        t::dim(ui, p, "Your clips stay on this computer. PasteHistory only goes online to look for updates, or when you press Translate.");
+    }
+
+    fn updates(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+        let state = s.update.lock().clone();
+        let cfg = s.cfg();
+        t::card(ui, p, |ui| {
+            ui.horizontal(|ui| {
+                let (ch, col) = match &state {
+                    UpdateState::UpToDate => (ic::CHECK, p.ok),
+                    UpdateState::Available(_) | UpdateState::Downloading(..) | UpdateState::Ready(..) => (ic::DOWNLOAD, p.accent),
+                    UpdateState::Failed(_) => (ic::WARN, p.warn),
+                    _ => (ic::SYNC, p.dim),
+                };
+                let (r, _) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::hover());
+                ui.painter().circle_filled(r.center(), 21.0, t::alpha(col, 40));
+                t::icon_at(ui, r.center(), ch, 18.0, col);
+                ui.allocate_ui_with_layout(vec2((ui.available_width() - 190.0).max(160.0), 44.0), Layout::top_down(Align::Min), |ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    let (a, b) = match &state {
+                        UpdateState::Idle => (format!("PasteHistory {}", update::VERSION), last_check(cfg.updates.last_check)),
+                        UpdateState::Checking => ("Looking for a new version…".into(), String::new()),
+                        UpdateState::UpToDate => ("You have the newest version".into(), format!("PasteHistory {}", update::VERSION)),
+                        UpdateState::Available(r) => (format!("Version {} is available", r.version), format!("You have {}  ·  {}", update::VERSION, t::size_text(r.size as i64))),
+                        UpdateState::Downloading(r, k) => (format!("Downloading version {}", r.version), format!("{:.0} %", k * 100.0)),
+                        UpdateState::Ready(r, _) => (format!("Version {} is ready", r.version), "PasteHistory closes and opens again; your clips stay".into()),
+                        UpdateState::Failed(e) => ("That didn't work".into(), e.clone()),
+                    };
+                    ui.label(RichText::new(a).font(t::bold(p, 1.0)).color(p.text));
+                    ui.label(RichText::new(b).font(t::body(p, -1.5)).color(p.faint));
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| match &state {
+                    UpdateState::Available(_) => {
+                        if t::button(ui, p, Some(ic::DOWNLOAD), "Download", Look::Primary).clicked() {
+                            update::download(s);
+                        }
+                    }
+                    UpdateState::Ready(..) => {
+                        if t::button(ui, p, Some(ic::SYNC), "Install now", Look::Primary).clicked() {
+                            update::install(s);
+                        }
+                    }
+                    UpdateState::Checking | UpdateState::Downloading(..) => {
+                        ui.spinner();
+                    }
+                    _ => {
+                        if t::button(ui, p, Some(ic::SYNC), "Check now", Look::Primary).clicked() {
+                            update::check(s, true);
+                        }
+                    }
+                });
+            });
+            if let UpdateState::Downloading(_, k) = &state {
+                ui.add_space(6.0);
+                progress(ui, p, *k);
+            }
+            if let UpdateState::Available(r) | UpdateState::Ready(r, _) = &state {
+                if !r.notes.trim().is_empty() {
+                    ui.add_space(8.0);
+                    let notes: String = r.notes.chars().take(1500).collect();
+                    ui.label(RichText::new(notes).font(t::body(p, -1.0)).color(p.dim));
+                }
+                if ui.link("See it on GitHub").clicked() {
+                    win::open(&r.page);
+                }
+            }
+        });
+        switch(ui, s, p, "Check automatically", "Once a day, in the background", |c| &mut c.updates.automatic);
+        switch(ui, s, p, "Include test versions", "Newer, but less tried", |c| &mut c.updates.prereleases);
+        t::row(ui, p, "GitHub address", "Where releases are published, as owner/name", |ui| {
+            let mut text = self.repo.clone().unwrap_or_else(|| cfg.updates.repository.clone());
+            let good = update::clean_repository(&text).is_some();
+            if !text.trim().is_empty() {
+                let (r, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+                t::icon_at(ui, r.center(), if good { ic::CHECK } else { ic::WARN }, 14.0, if good { p.ok } else { p.warn });
+            }
+            let resp = t::field(ui, p, &mut text, "owner/name", None, 230.0, Id::unique("repo"));
+            if resp.changed() {
+                let clean = update::clean_repository(&text);
+                if clean.is_some() || text.trim().is_empty() {
+                    s.change_cfg(|c| c.updates.repository = clean.unwrap_or_default());
+                    let mut u = s.update.lock();
+                    if matches!(*u, UpdateState::Available(_) | UpdateState::Failed(_) | UpdateState::UpToDate) {
+                        *u = UpdateState::Idle;
+                    }
+                }
+                self.repo = Some(text);
+            } else if resp.lost_focus() {
+                self.repo = None;
+            }
+        });
+        t::dim(ui, p, "Every download is checked against GitHub's checksum before it can be installed.");
+    }
+}
+
+fn last_check(at: i64) -> String {
+    if at == 0 {
+        "Not checked yet".into()
+    } else {
+        format!("Last checked {}", t::ago(at))
+    }
+}
+
+pub fn progress(ui: &mut Ui, p: &Pal, k: f32) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
+    ui.painter().rect_filled(r, 3.0, p.card_hover);
+    let fill = Rect::from_min_size(r.min, vec2(r.width() * k.clamp(0.0, 1.0), r.height()));
+    ui.painter().rect_filled(fill, 3.0, p.accent);
+}
+
+fn switch(ui: &mut Ui, s: &Arc<Shared>, p: &Pal, name: &str, about: &str, get: impl Fn(&mut Config) -> &mut bool) -> bool {
+    let mut c = (*s.cfg()).clone();
+    let mut v = *get(&mut c);
+    let mut changed = false;
+    t::row(ui, p, name, about, |ui| changed = t::toggle(ui, p, &mut v, name).changed());
+    if changed {
+        s.change_cfg(|c| *get(c) = v);
+    }
+    changed
+}
+
+#[allow(clippy::too_many_arguments)]
+fn slider(ui: &mut Ui, s: &Arc<Shared>, p: &Pal, name: &str, about: &str, range: std::ops::RangeInclusive<u32>, log: bool, suffix: &str, get: impl Fn(&mut Config) -> &mut u32) {
+    let mut c = (*s.cfg()).clone();
+    let mut v = *get(&mut c);
+    let mut changed = false;
+    t::row(ui, p, name, about, |ui| {
+        changed = ui.add(egui::Slider::new(&mut v, range).logarithmic(log).suffix(suffix)).changed();
+    });
+    if changed {
+        s.change_cfg(|c| *get(c) = v);
+    }
+}
+
+fn general(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+    if switch(ui, s, p, "Start with Windows", "PasteHistory waits in the tray, ready for your shortcut", |c| &mut c.general.start_with_windows) && !s.demo {
+        win::autostart(s.cfg().general.start_with_windows);
+    }
+    switch(ui, s, p, "Start in the tray", "Opens without showing this window", |c| &mut c.general.start_hidden);
+    switch(ui, s, p, "Keep running when this window is closed", "Off: the close button quits PasteHistory", |c| &mut c.general.close_to_tray);
+    t::row(ui, p, "Translate into", "Language for the Translate button", |ui| {
+        let cfg = s.cfg();
+        let langs = [
+            ("en", "English"), ("lv", "Latvian"), ("de", "German"), ("fr", "French"), ("es", "Spanish"), ("it", "Italian"), ("pl", "Polish"),
+            ("lt", "Lithuanian"), ("et", "Estonian"), ("uk", "Ukrainian"), ("sv", "Swedish"), ("pt", "Portuguese"), ("nl", "Dutch"), ("ja", "Japanese"),
+        ];
+        let now = langs.iter().find(|l| l.0 == cfg.general.translate_to).map_or(cfg.general.translate_to.as_str(), |l| l.1);
+        egui::ComboBox::from_id_salt("lang").selected_text(now).show_ui(ui, |ui| {
+            for (code, name) in langs {
+                if ui.selectable_label(cfg.general.translate_to == code, name).clicked() {
+                    s.change_cfg(|c| c.general.translate_to = code.into());
+                }
+            }
+        });
+    });
+}
+
+fn popup(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+    let cfg = s.cfg();
+    t::row(ui, p, "Open it", "Where the popup appears", |ui| {
+        let mut v = cfg.popup.place;
+        if t::segmented(ui, p, &mut v, &[(Place::Cursor, "At the pointer"), (Place::Center, "In the middle"), (Place::Last, "Last place")]) {
+            s.change_cfg(|c| c.popup.place = v);
+        }
+    });
+    switch(ui, s, p, "Show a preview", "The whole clip beside the list", |c| &mut c.popup.show_preview);
+    switch(ui, s, p, "Compact rows", "More clips at a glance", |c| &mut c.popup.compact);
+    switch(ui, s, p, "Pinned clips first", "Keeps them at the top of every list", |c| &mut c.popup.pinned_first);
+    switch(ui, s, p, "Paste straight away", "Off: choosing a clip only copies it", |c| &mut c.popup.paste_on_select);
+    switch(ui, s, p, "Plain text by default", "Shift then pastes with formatting", |c| &mut c.popup.plain_by_default);
+    slider(ui, s, p, "Width", "", 360..=1200, false, " px", |c| &mut c.popup.width);
+    slider(ui, s, p, "Height", "", 320..=900, false, " px", |c| &mut c.popup.height);
+    if t::button(ui, p, Some(ic::PASTE), "Try the popup", Look::Primary).clicked() && !s.demo {
+        win::show_popup(s);
+    }
+}
+
+fn appearance(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+    let cfg = s.cfg();
+    t::row(ui, p, "Theme", "", |ui| {
+        let mut v = cfg.appearance.theme;
+        if t::segmented(ui, p, &mut v, &[(ThemeMode::System, "Like Windows"), (ThemeMode::Dark, "Dark"), (ThemeMode::Light, "Light")]) {
+            s.change_cfg(|c| c.appearance.theme = v);
+        }
+    });
+    let about = if s.demo || win::can_glass() { "Acrylic blurs what is behind, Mica takes the wallpaper's colours" } else { "Glass needs Windows 11 (22H2 or newer)" };
+    t::row(ui, p, "Glass", about, |ui| {
+        let mut v = cfg.appearance.glass;
+        if t::segmented(ui, p, &mut v, &[(Glass::Acrylic, "Acrylic"), (Glass::Mica, "Mica"), (Glass::Tabbed, "Deep Mica"), (Glass::Off, "Off")]) {
+            s.change_cfg(|c| c.appearance.glass = v);
+        }
+    });
+    slider(ui, s, p, "Tint", "0 is the clearest glass, 100 nearly solid", 0..=100, false, " %", |c| &mut c.appearance.tint);
+    t::row(ui, p, "Accent colour", "", |ui| {
+        let now = t::hex(&cfg.appearance.accent);
+        let mut rgb = [now.r(), now.g(), now.b()];
+        if ui.color_edit_button_srgb(&mut rgb).changed() {
+            s.change_cfg(|c| c.appearance.accent = format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]));
+        }
+        ui.spacing_mut().item_spacing.x = 4.0;
+        for c in crate::library::COLORS.iter().rev() {
+            let (r, resp) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::click());
+            ui.painter().circle_filled(r.center(), 9.0, t::hex(c));
+            if cfg.appearance.accent.eq_ignore_ascii_case(c) {
+                ui.painter().circle_stroke(r.center(), 12.0, Stroke::new(2.0, p.text));
+            }
+            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                s.change_cfg(|x| x.appearance.accent = c.to_string());
+            }
+        }
+    });
+    t::row(ui, p, "Text size", "", |ui| {
+        let mut v = cfg.appearance.font_size;
+        if ui.add(egui::Slider::new(&mut v, 11.0..=20.0).step_by(0.5).max_decimals(1).suffix(" px")).changed() {
+            s.change_cfg(|c| c.appearance.font_size = v);
+        }
+    });
+}
+
+fn history(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+    slider(ui, s, p, "Keep at most", "Pinned clips and folders don't count", 20..=20000, true, " clips", |c| &mut c.history.max_items);
+    t::row(ui, p, "Delete clips after", "Counted from when they were last used", |ui| {
+        let mut v = s.cfg().history.keep_days;
+        if t::segmented(ui, p, &mut v, &[(0, "Never"), (7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year")]) {
+            s.change_cfg(|c| c.history.keep_days = v);
+        }
+    });
+    t::heading(ui, p, "Record");
+    switch(ui, s, p, "Text and links", "With formatting, where there is any", |c| &mut c.history.text);
+    switch(ui, s, p, "Pictures", "Screenshots and copied images", |c| &mut c.history.images);
+    switch(ui, s, p, "Files", "The list of copied files, not their contents", |c| &mut c.history.files);
+    slider(ui, s, p, "Largest picture", "Bigger ones are skipped", 1..=100, false, " MB", |c| &mut c.history.max_image_mb);
+}
+
+fn data(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+    if let Some(e) = s.cfg_error.lock().clone() {
+        t::card(ui, p, |ui| {
+            ui.label(RichText::new("The settings file has a mistake, so the last good settings are in use").font(t::bold(p, 0.0)).color(p.warn));
+            t::dim(ui, p, e);
+        });
+    }
+    t::row(ui, p, "Settings file", &crate::config::config_path().display().to_string(), |ui| {
+        if t::button(ui, p, Some(ic::DOC), "Open", Look::Quiet).clicked() && !s.demo {
+            let path = crate::config::config_path();
+            if !path.exists() {
+                let _ = s.cfg().save(&path);
+            }
+            win::open(&path.display().to_string());
+        }
+    });
+    t::dim(ui, p, "Changes you save in the file are used right away.");
+    t::row(ui, p, "Back up clips", "Text, links, files and folders in one file", |ui| {
+        if t::button(ui, p, Some(ic::DOWNLOAD), "Back up", Look::Quiet).clicked() && !s.demo {
+            let s = s.clone();
+            std::thread::spawn(move || {
+                let Some(path) = win::pick_file(true, "PasteHistory backup", "PasteHistory backup", "json") else { return };
+                let r = s.store.lock().export().map_err(|e| e.to_string()).and_then(|j| std::fs::write(&path, j).map_err(|e| e.to_string()));
+                match r {
+                    Ok(()) => s.toast("Backup saved"),
+                    Err(e) => s.toast(format!("The backup failed: {e}")),
+                }
+            });
+        }
+    });
+    t::row(ui, p, "Restore clips", "Adds the clips of a backup to yours", |ui| {
+        if t::button(ui, p, Some(ic::OPEN), "Restore", Look::Quiet).clicked() && !s.demo {
+            let s = s.clone();
+            std::thread::spawn(move || {
+                let Some(path) = win::pick_file(false, "", "PasteHistory backup", "json") else { return };
+                let r = std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|j| s.store.lock().import(&j));
+                s.reload();
+                match r {
+                    Ok(n) => s.toast(format!("{n} clips restored")),
+                    Err(e) => s.toast(e),
+                }
+            });
+        }
+    });
+    t::row(ui, p, "All settings", "Back to how they were at the start; clips stay", |ui| {
+        if t::button(ui, p, None, "Reset", Look::Danger).clicked() {
+            s.change_cfg(|c| {
+                let keep = (c.updates.clone(), c.general.start_with_windows);
+                *c = Config::default();
+                c.updates = keep.0;
+                c.general.start_with_windows = keep.1;
+            });
+            s.toast("Settings reset");
+        }
+    });
+}
+
+fn about_page(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+    t::card(ui, p, |ui| {
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(64.0, 64.0), Sense::hover());
+            crate::library::logo(ui, p, r.shrink(6.0));
+            ui.vertical(|ui| {
+                ui.add_space(6.0);
+                ui.label(RichText::new("PasteHistory").font(t::bold(p, 8.0)).color(p.text));
+                t::dim(ui, p, format!("Version {}  ·  a modern clipboard manager for Windows", update::VERSION));
+            });
+        });
+    });
+    let repo = update::clean_repository(&s.cfg().updates.repository);
+    if let Some(repo) = repo {
+        t::row(ui, p, "Source and releases", &format!("github.com/{repo}"), |ui| {
+            if t::button(ui, p, Some(ic::OPEN), "Open", Look::Quiet).clicked() {
+                win::open(&format!("https://github.com/{repo}"));
+            }
+        });
+    }
+    let n = s.clips().len();
+    t::row(ui, p, "Clips", &format!("{n} clips in {} folders", s.folders().len()), |_| {});
+}

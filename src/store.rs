@@ -1,0 +1,553 @@
+//! Clips and folders, kept in a SQLite file.
+
+use crate::sql::{Db, Result as R};
+use crate::vals;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::path::Path;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Kind {
+    Text,
+    Link,
+    Color,
+    Image,
+    Files,
+}
+
+impl Kind {
+    fn num(self) -> i64 {
+        self as i64
+    }
+    fn from_num(n: i64) -> Kind {
+        [Kind::Text, Kind::Link, Kind::Color, Kind::Image, Kind::Files].get(n as usize).copied().unwrap_or(Kind::Text)
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Text => "Text",
+            Kind::Link => "Link",
+            Kind::Color => "Colour",
+            Kind::Image => "Image",
+            Kind::Files => "Files",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Clip {
+    pub id: i64,
+    pub kind: Kind,
+    pub title: String,
+    pub text: String,
+    pub app: String,
+    /// Seconds.
+    pub created: i64,
+    /// Milliseconds; the list is sorted by it.
+    pub used: i64,
+    pub uses: i64,
+    pub pinned: bool,
+    pub folder: Option<i64>,
+    pub w: u32,
+    pub h: u32,
+    pub size: i64,
+    pub rich: bool,
+}
+
+impl Clip {
+    /// One line that stands for the clip in a list.
+    pub fn headline(&self) -> String {
+        if !self.title.is_empty() {
+            return self.title.clone();
+        }
+        match self.kind {
+            Kind::Image => format!("Image {} × {}", self.w, self.h),
+            Kind::Files => {
+                let mut it = self.text.lines();
+                let first = it.next().unwrap_or("");
+                let name = Path::new(first).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| first.to_string());
+                match it.count() {
+                    0 => name,
+                    n => format!("{name} and {n} more"),
+                }
+            }
+            _ => {
+                let s: String = self.text.chars().take(400).collect();
+                s.split_whitespace().collect::<Vec<_>>().join(" ")
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Folder {
+    pub id: i64,
+    pub name: String,
+    pub color: String,
+}
+
+/// What came off the clipboard, or goes back onto it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Content {
+    pub text: String,
+    pub html: Option<Vec<u8>>,
+    pub rtf: Option<Vec<u8>>,
+    pub png: Option<Vec<u8>>,
+    pub files: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct BackupClip {
+    kind: Kind,
+    title: String,
+    text: String,
+    app: String,
+    created: i64,
+    pinned: bool,
+    folder: Option<String>,
+}
+#[derive(Serialize, Deserialize)]
+struct Backup {
+    format: String,
+    folders: Vec<Folder>,
+    clips: Vec<BackupClip>,
+}
+
+pub fn now() -> i64 {
+    now_ms() / 1000
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+pub fn detect(text: &str) -> Kind {
+    let t = text.trim();
+    let low = t.to_ascii_lowercase();
+    let schemes = ["http://", "https://", "ftp://", "mailto:"];
+    if !t.contains(char::is_whitespace) && t.len() < 2048 && schemes.iter().any(|p| low.starts_with(p) && low.len() > p.len()) {
+        return Kind::Link;
+    }
+    if parse_color(t).is_some() {
+        return Kind::Color;
+    }
+    Kind::Text
+}
+
+/// `#rgb`, `#rrggbb`, `#rrggbbaa` and `rgb(r, g, b)`.
+pub fn parse_color(t: &str) -> Option<[u8; 3]> {
+    if let Some(h) = t.strip_prefix('#') {
+        if !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let v = |s: &str| u8::from_str_radix(s, 16).ok();
+        return match h.len() {
+            3 => Some([v(&h[0..1])? * 17, v(&h[1..2])? * 17, v(&h[2..3])? * 17]),
+            6 | 8 => Some([v(&h[0..2])?, v(&h[2..4])?, v(&h[4..6])?]),
+            _ => None,
+        };
+    }
+    let low = t.to_ascii_lowercase();
+    let inner = low.strip_prefix("rgb(").or_else(|| low.strip_prefix("rgba("))?.strip_suffix(')')?;
+    let p: Vec<&str> = inner.split(',').map(str::trim).collect();
+    if p.len() < 3 {
+        return None;
+    }
+    Some([p[0].parse().ok()?, p[1].parse().ok()?, p[2].parse().ok()?])
+}
+
+fn hash_of(kind: Kind, c: &Content) -> String {
+    let mut h = Sha256::new();
+    h.update([kind.num() as u8]);
+    match kind {
+        Kind::Image => h.update(c.png.as_deref().unwrap_or(&[])),
+        _ => h.update(c.text.as_bytes()),
+    }
+    h.finalize().iter().take(16).map(|b| format!("{b:02x}")).collect()
+}
+
+pub struct Store {
+    db: Db,
+}
+
+impl Store {
+    pub fn open(path: &Path) -> R<Store> {
+        if let Some(d) = path.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        Self::init(Db::open(path)?)
+    }
+
+    pub fn memory() -> R<Store> {
+        Self::init(Db::memory()?)
+    }
+
+    fn init(db: Db) -> R<Store> {
+        db.batch(
+            "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA secure_delete=ON;
+             CREATE TABLE IF NOT EXISTS folders(id INTEGER PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0);
+             CREATE TABLE IF NOT EXISTS clips(
+               id INTEGER PRIMARY KEY, kind INTEGER NOT NULL, title TEXT NOT NULL DEFAULT '', text TEXT NOT NULL DEFAULT '',
+               html BLOB, rtf BLOB, png BLOB, thumb BLOB, w INTEGER NOT NULL DEFAULT 0, h INTEGER NOT NULL DEFAULT 0,
+               app TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, used INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 0,
+               pinned INTEGER NOT NULL DEFAULT 0, folder INTEGER, hash TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0);
+             CREATE INDEX IF NOT EXISTS clips_hash ON clips(hash);
+             CREATE INDEX IF NOT EXISTS clips_used ON clips(used);",
+        )?;
+        Ok(Store { db })
+    }
+
+    /// Always later than every stamp handed out before, so the order is never a tie.
+    fn stamp(&self) -> R<i64> {
+        let last = self.db.one("SELECT COALESCE(MAX(used),0) FROM clips", &[], |r| r.int(0))?.unwrap_or(0);
+        Ok(now_ms().max(last + 1))
+    }
+
+    /// Adds what was copied; the same content again only moves to the top.
+    pub fn add(&self, c: &Content, app: &str) -> R<i64> {
+        let kind = if c.png.is_some() {
+            Kind::Image
+        } else if !c.files.is_empty() {
+            Kind::Files
+        } else {
+            detect(&c.text)
+        };
+        let text = if kind == Kind::Files { c.files.join("\n") } else { c.text.clone() };
+        let c = Content { text, ..c.clone() };
+        let hash = hash_of(kind, &c);
+        if let Some(id) = self.db.one("SELECT id FROM clips WHERE hash=?1 ORDER BY used DESC LIMIT 1", vals![&hash], |r| r.int(0))? {
+            self.touch(id)?;
+            return Ok(id);
+        }
+        let (mut w, mut h, mut thumb) = (0u32, 0u32, None);
+        if let Some(png) = &c.png {
+            if let Ok(img) = image::load_from_memory(png) {
+                w = img.width();
+                h = img.height();
+                let mut out = std::io::Cursor::new(Vec::new());
+                if img.thumbnail(320, 320).write_to(&mut out, image::ImageFormat::Png).is_ok() {
+                    thumb = Some(out.into_inner());
+                }
+            }
+        }
+        let size = c.png.as_ref().map_or(c.text.len(), Vec::len) as i64;
+        let stamp = self.stamp()?;
+        self.db.run(
+            "INSERT INTO clips(kind,text,html,rtf,png,thumb,w,h,app,created,used,hash,size) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+            vals![kind.num(), &c.text, &c.html, &c.rtf, &c.png, &thumb, w, h, app, now(), stamp, &hash, size],
+        )?;
+        Ok(self.db.last_id())
+    }
+
+    /// Moves a clip to the top.
+    pub fn touch(&self, id: i64) -> R<()> {
+        let stamp = self.stamp()?;
+        self.db.run("UPDATE clips SET used=?2 WHERE id=?1", vals![id, stamp]).map(|_| ())
+    }
+
+    pub fn count_use(&self, id: i64) -> R<()> {
+        self.db.run("UPDATE clips SET uses=uses+1 WHERE id=?1", vals![id])?;
+        self.touch(id)
+    }
+
+    pub fn list(&self) -> R<Vec<Clip>> {
+        self.db.rows(
+            "SELECT id,kind,title,text,app,created,used,uses,pinned,folder,w,h,size,(html IS NOT NULL OR rtf IS NOT NULL) FROM clips ORDER BY used DESC, id DESC",
+            &[],
+            |r| Clip {
+                id: r.int(0),
+                kind: Kind::from_num(r.int(1)),
+                title: r.text(2),
+                text: r.text(3),
+                app: r.text(4),
+                created: r.int(5),
+                used: r.int(6),
+                uses: r.int(7),
+                pinned: r.int(8) != 0,
+                folder: r.opt_int(9),
+                w: r.int(10) as u32,
+                h: r.int(11) as u32,
+                size: r.int(12),
+                rich: r.int(13) != 0,
+            },
+        )
+    }
+
+    pub fn content(&self, id: i64) -> R<Option<Content>> {
+        self.db.one("SELECT kind,text,html,rtf,png FROM clips WHERE id=?1", vals![id], |r| {
+            let text = r.text(1);
+            let files = if Kind::from_num(r.int(0)) == Kind::Files { text.lines().map(String::from).collect() } else { vec![] };
+            Content { text, html: r.blob(2), rtf: r.blob(3), png: r.blob(4), files }
+        })
+    }
+
+    pub fn thumb(&self, id: i64) -> Option<Vec<u8>> {
+        self.db.one("SELECT thumb FROM clips WHERE id=?1", vals![id], |r| r.blob(0)).ok().flatten().flatten()
+    }
+
+    pub fn png(&self, id: i64) -> Option<Vec<u8>> {
+        self.db.one("SELECT png FROM clips WHERE id=?1", vals![id], |r| r.blob(0)).ok().flatten().flatten()
+    }
+
+    pub fn set_pinned(&self, id: i64, on: bool) -> R<()> {
+        self.db.run("UPDATE clips SET pinned=?2 WHERE id=?1", vals![id, on]).map(|_| ())
+    }
+
+    pub fn set_title(&self, id: i64, t: &str) -> R<()> {
+        self.db.run("UPDATE clips SET title=?2 WHERE id=?1", vals![id, t]).map(|_| ())
+    }
+
+    /// Changing the words drops the old formatting, which no longer matches.
+    pub fn set_text(&self, id: i64, t: &str) -> R<()> {
+        let kind = detect(t);
+        let hash = hash_of(kind, &Content { text: t.into(), ..Default::default() });
+        self.db
+            .run(
+                "UPDATE clips SET text=?2,kind=?3,hash=?4,size=?5,html=NULL,rtf=NULL WHERE id=?1",
+                vals![id, t, kind.num(), &hash, t.len() as i64],
+            )
+            .map(|_| ())
+    }
+
+    pub fn set_folder(&self, id: i64, f: Option<i64>) -> R<()> {
+        self.db.run("UPDATE clips SET folder=?2 WHERE id=?1", vals![id, f]).map(|_| ())
+    }
+
+    pub fn delete(&self, id: i64) -> R<()> {
+        self.db.run("DELETE FROM clips WHERE id=?1", vals![id]).map(|_| ())
+    }
+
+    /// Deletes the history; pinned clips and clips in folders stay.
+    pub fn clear_history(&self) -> R<usize> {
+        self.db.run("DELETE FROM clips WHERE pinned=0 AND folder IS NULL", &[])
+    }
+
+    pub fn trim(&self, max_items: u32, keep_days: u32) -> R<()> {
+        if keep_days > 0 {
+            let oldest = now_ms() - keep_days as i64 * 86_400_000;
+            self.db.run("DELETE FROM clips WHERE pinned=0 AND folder IS NULL AND used<?1", vals![oldest])?;
+        }
+        self.db.run(
+            "DELETE FROM clips WHERE pinned=0 AND folder IS NULL AND id NOT IN (SELECT id FROM clips WHERE pinned=0 AND folder IS NULL ORDER BY used DESC LIMIT ?1)",
+            vals![max_items],
+        )?;
+        Ok(())
+    }
+
+    pub fn folders(&self) -> R<Vec<Folder>> {
+        self.db.rows("SELECT id,name,color FROM folders ORDER BY sort,id", &[], |r| Folder { id: r.int(0), name: r.text(1), color: r.text(2) })
+    }
+
+    pub fn add_folder(&self, name: &str, color: &str) -> R<i64> {
+        self.db.run("INSERT INTO folders(name,color,sort) VALUES(?1,?2,(SELECT COALESCE(MAX(sort),0)+1 FROM folders))", vals![name, color])?;
+        Ok(self.db.last_id())
+    }
+
+    pub fn edit_folder(&self, f: &Folder) -> R<()> {
+        self.db.run("UPDATE folders SET name=?2,color=?3 WHERE id=?1", vals![f.id, &f.name, &f.color]).map(|_| ())
+    }
+
+    /// The clips inside go back to the history.
+    pub fn delete_folder(&self, id: i64) -> R<()> {
+        self.db.run("UPDATE clips SET folder=NULL WHERE folder=?1", vals![id])?;
+        self.db.run("DELETE FROM folders WHERE id=?1", vals![id]).map(|_| ())
+    }
+
+    /// Text clips and folders as JSON (pictures stay out to keep the file small).
+    pub fn export(&self) -> R<String> {
+        let folders = self.folders()?;
+        let clips = self
+            .list()?
+            .into_iter()
+            .filter(|c| c.kind != Kind::Image)
+            .map(|c| BackupClip {
+                kind: c.kind,
+                folder: c.folder.and_then(|id| folders.iter().find(|f| f.id == id)).map(|f| f.name.clone()),
+                title: c.title,
+                text: c.text,
+                app: c.app,
+                created: c.created,
+                pinned: c.pinned,
+            })
+            .collect();
+        Ok(serde_json::to_string_pretty(&Backup { format: "pastehistory-backup-1".into(), folders, clips }).unwrap_or_default())
+    }
+
+    pub fn import(&self, json: &str) -> Result<usize, String> {
+        let b: Backup = serde_json::from_str(json).map_err(|_| "That file isn't a PasteHistory backup".to_string())?;
+        if b.format != "pastehistory-backup-1" {
+            return Err("That backup comes from a newer version".into());
+        }
+        let run = || -> R<usize> {
+            let mut n = 0;
+            let mut have = self.folders()?;
+            for f in &b.folders {
+                if !have.iter().any(|x| x.name == f.name) {
+                    let id = self.add_folder(&f.name, &f.color)?;
+                    have.push(Folder { id, ..f.clone() });
+                }
+            }
+            for c in b.clips.iter().rev() {
+                let files = if c.kind == Kind::Files { c.text.lines().map(String::from).collect() } else { vec![] };
+                let id = self.add(&Content { text: c.text.clone(), files, ..Default::default() }, &c.app)?;
+                if !c.title.is_empty() {
+                    self.set_title(id, &c.title)?;
+                }
+                if c.pinned {
+                    self.set_pinned(id, true)?;
+                }
+                if let Some(f) = c.folder.as_ref().and_then(|n| have.iter().find(|x| &x.name == n)) {
+                    self.set_folder(id, Some(f.id))?;
+                }
+                n += 1;
+            }
+            Ok(n)
+        };
+        self.db.batch("BEGIN").map_err(|e| e.to_string())?;
+        match run() {
+            Ok(n) => self.db.batch("COMMIT").map(|_| n).map_err(|e| e.to_string()),
+            Err(e) => {
+                let _ = self.db.batch("ROLLBACK");
+                Err(e.to_string())
+            }
+        }
+    }
+
+    /// Sample clips for the preview picture; never touches the real history.
+    pub fn fill_sample(&self) {
+        let t = now();
+        let place = |id: i64, ago: i64, pin: bool, folder: Option<i64>, title: &str| {
+            let _ = self.db.run(
+                "UPDATE clips SET used=?2*1000,created=?2,pinned=?3,folder=?4,title=?5 WHERE id=?1",
+                vals![id, t - ago, pin, folder, title],
+            );
+        };
+        let work = self.add_folder("Work replies", "#5B8CFF").ok();
+        let code = self.add_folder("Code snippets", "#3CCB9B").ok();
+        let _ = self.add_folder("Addresses", "#F2A65A");
+        let items: [(&str, &str, i64, bool, Option<i64>, &str); 10] = [
+            ("cargo build --release && cargo test", "Terminal", 5200, false, code, ""),
+            ("SELECT name, total\nFROM invoices\nWHERE paid = 0\nORDER BY total DESC;", "Code", 4100, false, code, "Unpaid invoices"),
+            (
+                "Hi,\n\nthank you for your message. I have received the files and will come back to you by Friday.\n\nKind regards",
+                "Outlook",
+                3600,
+                true,
+                work,
+                "Received, reply by Friday",
+            ),
+            ("#E8618C", "Figma", 2400, false, None, ""),
+            ("Room 4.12, second floor, entrance from the courtyard", "Teams", 1900, false, None, ""),
+            ("https://www.rust-lang.org/learn", "Firefox", 1260, false, None, ""),
+            ("fn greet(name: &str) -> String {\n    format!(\"Hello, {name}!\")\n}", "Code", 780, false, None, ""),
+            ("#3CCB9B", "Figma", 500, false, None, ""),
+            ("Meeting notes\n• Move the launch to the 14th\n• Ask for the new contract\n• Book the large room", "OneNote", 200, true, None, ""),
+            (
+                "The quarterly report is ready for review. Please add your comments before Thursday noon so the final version can go out on time.",
+                "Word",
+                40,
+                false,
+                None,
+                "",
+            ),
+        ];
+        for (text, app, ago, pin, folder, title) in items {
+            if let Ok(id) = self.add(&Content { text: text.into(), ..Default::default() }, app) {
+                place(id, ago, pin, folder, title);
+            }
+        }
+        let img = image::RgbImage::from_fn(960, 540, |x, y| {
+            let (u, v) = (x as f32 / 960.0, y as f32 / 540.0);
+            let hill = 0.62 + 0.10 * (u * 7.0).sin() + 0.04 * (u * 17.0).sin();
+            let sun = (((u - 0.72) * 1.78).powi(2) + (v - 0.32).powi(2)).sqrt();
+            if v > hill {
+                image::Rgb([(24.0 + 30.0 * u) as u8, (50.0 + 40.0 * (1.0 - v)) as u8, (92.0 + 30.0 * u) as u8])
+            } else if sun < 0.09 {
+                image::Rgb([255, 226, 170])
+            } else {
+                let g = (1.0 - (sun * 1.6).min(1.0)) * 70.0;
+                image::Rgb([
+                    (70.0 + 150.0 * v + g).min(255.0) as u8,
+                    (90.0 + 70.0 * v + g * 0.6).min(255.0) as u8,
+                    (170.0 - 10.0 * v) as u8,
+                ])
+            }
+        });
+        let mut out = std::io::Cursor::new(Vec::new());
+        if img.write_to(&mut out, image::ImageFormat::Png).is_ok() {
+            if let Ok(id) = self.add(&Content { png: Some(out.into_inner()), ..Default::default() }, "Snipping Tool") {
+                place(id, 320, false, None, "");
+            }
+        }
+        let files = vec!["D:\\Reports\\Budget 2026.xlsx".to_string(), "D:\\Reports\\Summary.docx".to_string()];
+        if let Ok(id) = self.add(&Content { files, ..Default::default() }, "Explorer") {
+            place(id, 3000, false, None, "");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(s: &str) -> Content {
+        Content { text: s.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn detects_kinds() {
+        assert_eq!(detect("https://example.com/a"), Kind::Link);
+        assert_eq!(detect("see https://example.com"), Kind::Text);
+        assert_eq!(detect("#abc"), Kind::Color);
+        assert_eq!(detect("rgb(1, 2, 3)"), Kind::Color);
+        assert_eq!(detect("#hello"), Kind::Text);
+        assert_eq!(detect("#é1"), Kind::Text);
+        assert_eq!(parse_color("#FF0080"), Some([255, 0, 128]));
+    }
+
+    #[test]
+    fn same_content_moves_up_and_edits_keep() {
+        let s = Store::memory().unwrap();
+        let a = s.add(&text("one"), "x").unwrap();
+        let b = s.add(&text("two"), "x").unwrap();
+        assert_eq!(s.list().unwrap()[0].id, b);
+        assert_eq!(s.add(&text("one"), "x").unwrap(), a);
+        let l = s.list().unwrap();
+        assert_eq!((l.len(), l[0].id), (2, a));
+        s.set_text(b, "https://x.y").unwrap();
+        assert_eq!(s.list().unwrap().iter().find(|c| c.id == b).unwrap().kind, Kind::Link);
+    }
+
+    #[test]
+    fn trim_keeps_saved() {
+        let s = Store::memory().unwrap();
+        let f = s.add_folder("F", "#fff").unwrap();
+        let a = s.add(&text("keep pinned"), "").unwrap();
+        let b = s.add(&text("keep folder"), "").unwrap();
+        s.set_pinned(a, true).unwrap();
+        s.set_folder(b, Some(f)).unwrap();
+        for i in 0..30 {
+            s.add(&text(&format!("n{i}")), "").unwrap();
+        }
+        s.trim(20, 0).unwrap();
+        let l = s.list().unwrap();
+        assert_eq!(l.len(), 22);
+        assert_eq!(l[0].text, "n29");
+        assert!(l.iter().any(|c| c.id == a) && l.iter().any(|c| c.id == b));
+        assert_eq!(s.clear_history().unwrap(), 20);
+        s.delete_folder(f).unwrap();
+        assert_eq!(s.list().unwrap().iter().find(|c| c.id == b).unwrap().folder, None);
+    }
+
+    #[test]
+    fn backup_round_trip() {
+        let s = Store::memory().unwrap();
+        s.fill_sample();
+        let j = s.export().unwrap();
+        let d = Store::memory().unwrap();
+        assert!(d.import(&j).unwrap() > 8);
+        assert_eq!(d.folders().unwrap().len(), 3);
+        let f = d.folders().unwrap()[0].id;
+        assert!(d.list().unwrap().iter().any(|c| c.folder == Some(f) && c.pinned));
+        assert!(d.import("{}").is_err());
+    }
+}

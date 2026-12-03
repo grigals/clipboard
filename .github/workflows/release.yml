@@ -1,0 +1,40 @@
+# Runs only when the owner pushes a version tag such as v0.2.0 (the version in Cargo.toml).
+name: Release
+on:
+  push:
+    tags: ["v*"]
+jobs:
+  release:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      PASTEHISTORY_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the version
+        shell: pwsh
+        run: |
+          $v = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ("v$v" -ne $env:TAG) { throw "The tag $env:TAG doesn't match version $v in Cargo.toml" }
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Collect the files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist, portable | Out-Null
+          $v = $env:TAG.TrimStart('v')
+          Copy-Item target/release/PasteHistory.exe "dist/PasteHistory-Setup-$v.exe"
+          Copy-Item target/release/PasteHistory.exe portable/
+          Copy-Item LICENSE, THIRD-PARTY-LICENSES.txt portable/
+          Copy-Item LICENSE, THIRD-PARTY-LICENSES.txt dist/
+          "Keeps the clips and settings in this folder." | Out-File portable/portable.txt
+          Compress-Archive portable/* "dist/PasteHistory-Portable-$v.zip"
+      - name: Publish
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem dist | ForEach-Object FullName
+          $pre = if ($env:TAG.Contains('-')) { @('--prerelease') } else { @() }
+          gh release create $env:TAG @files --title "PasteHistory $env:TAG" --generate-notes @pre
