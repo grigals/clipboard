@@ -527,7 +527,18 @@ impl Library {
                         None
                     };
                     let wide = Rect::from_min_max(cell.min, pos2(cell.right() + 16.0, cell.max.y));
-                    crate::ui::popup::clip_row(ui, p, &c, wide, tex, false, sel, &folders);
+                    crate::ui::popup::clip_row(
+                        ui,
+                        p,
+                        &c,
+                        wide,
+                        tex,
+                        crate::ui::popup::RowLook {
+                            compact: false,
+                            sel,
+                        },
+                        &folders,
+                    );
                     let head = c.headline();
                     resp.widget_info(move || {
                         egui::WidgetInfo::selected(

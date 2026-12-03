@@ -363,7 +363,18 @@ impl Popup {
                     } else {
                         None
                     };
-                    clip_row(ui, p, &c, r, tex, cfg.popup.compact, sel, &folders);
+                    clip_row(
+                        ui,
+                        p,
+                        &c,
+                        r,
+                        tex,
+                        RowLook {
+                            compact: cfg.popup.compact,
+                            sel,
+                        },
+                        &folders,
+                    );
                     if i < 9 {
                         ui.painter().text(
                             pos2(r.right() - 12.0, r.center().y),
@@ -565,16 +576,22 @@ impl Popup {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct RowLook {
+    pub compact: bool,
+    pub sel: bool,
+}
+
 pub fn clip_row(
     ui: &Ui,
     p: &Pal,
     c: &Clip,
     r: Rect,
     tex: Option<&egui::TextureHandle>,
-    compact: bool,
-    sel: bool,
+    look: RowLook,
     folders: &[crate::engine::store::Folder],
 ) {
+    let RowLook { compact, sel } = look;
     let k = if compact { 26.0 } else { 38.0 };
     let sq = Rect::from_center_size(pos2(r.left() + 8.0 + k / 2.0, r.center().y), vec2(k, k));
     t::tile(ui, p, c, sq, tex);

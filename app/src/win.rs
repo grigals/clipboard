@@ -32,6 +32,8 @@ pub const WM_REKEY: u32 = WM_APP + 1;
 pub const WM_SHOW: u32 = WM_APP + 2;
 pub const WM_PAUSE_KEYS: u32 = WM_APP + 3;
 pub const WM_QUIT_ALL: u32 = WM_APP + 4;
+/// The icon's number in the program (see build.rs).
+const ICON: usize = 1;
 const WM_TRAY: u32 = WM_APP + 10;
 
 static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
@@ -195,7 +197,7 @@ fn tray(hwnd: HWND, action: NOTIFY_ICON_MESSAGE) {
         d.uID = 1;
         d.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         d.uCallbackMessage = WM_TRAY;
-        d.hIcon = LoadIconW(GetModuleHandleW(null()), 1 as *const u16);
+        d.hIcon = LoadIconW(GetModuleHandleW(null()), std::ptr::without_provenance(ICON));
         if d.hIcon.is_null() {
             d.hIcon = LoadIconW(null_mut(), IDI_APPLICATION);
         }
@@ -525,7 +527,7 @@ fn is_own(hwnd: HWND) -> bool {
 pub fn in_front(hwnd: isize) -> Option<bool> {
     // SAFETY: plain call without pointers.
     let f = unsafe { GetForegroundWindow() };
-    (!f.is_null()).then(|| f as isize == hwnd)
+    (!f.is_null()).then_some(f as isize == hwnd)
 }
 
 pub fn popup_size(c: &Config) -> (f32, f32) {

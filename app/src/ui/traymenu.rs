@@ -10,19 +10,11 @@ use std::sync::atomic::Ordering::SeqCst;
 pub const WIDTH: f32 = 250.0;
 pub const HEIGHT: f32 = 296.0;
 
+#[derive(Default)]
 pub struct Menu {
     opened: u64,
     had_focus: bool,
 }
-impl Default for Menu {
-    fn default() -> Self {
-        Menu {
-            opened: 0,
-            had_focus: false,
-        }
-    }
-}
-
 impl Menu {
     pub fn ui(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal, rect: Rect) {
         let ctx = ui.ctx().clone();

@@ -284,10 +284,10 @@ impl Settings {
             if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                 self.recording = None;
                 win::post(s, win::WM_REKEY);
-            } else if ui.input(|i| i.viewport().focused.unwrap_or(false)) {
-                if let Some(k) = win::held_keys() {
-                    set = Some((i, k));
-                }
+            } else if ui.input(|i| i.viewport().focused.unwrap_or(false))
+                && let Some(k) = win::held_keys()
+            {
+                set = Some((i, k));
             }
         }
         if let Some((i, k)) = set {

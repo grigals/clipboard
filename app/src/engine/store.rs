@@ -191,6 +191,17 @@ fn hash_of(kind: Kind, c: &Content) -> String {
         .collect()
 }
 
+/// An invented clip for pictures and tests.
+struct Sample {
+    text: &'static str,
+    app: &'static str,
+    /// Seconds.
+    ago: i64,
+    pinned: bool,
+    folder: Option<i64>,
+    title: &'static str,
+}
+
 pub struct Store {
     db: Db,
 }
@@ -557,83 +568,97 @@ impl Store {
         let work = self.add_folder("Work replies", "#5B8CFF").ok();
         let code = self.add_folder("Code snippets", "#3CCB9B").ok();
         let _ = self.add_folder("Addresses", "#F2A65A");
-        let items: [(&str, &str, i64, bool, Option<i64>, &str); 10] = [
-            (
-                "cargo build --release && cargo test",
-                "Terminal",
-                5200,
-                false,
-                code,
-                "",
-            ),
-            (
-                "SELECT name, total\nFROM invoices\nWHERE paid = 0\nORDER BY total DESC;",
-                "Code",
-                4100,
-                false,
-                code,
-                "Unpaid invoices",
-            ),
-            (
-                "Hi,\n\nthank you for your message. I have received the files and will come back to you by Friday.\n\nKind regards",
-                "Outlook",
-                3600,
-                true,
-                work,
-                "Received, reply by Friday",
-            ),
-            ("#E8618C", "Figma", 2400, false, None, ""),
-            (
-                "Room 4.12, second floor, entrance from the courtyard",
-                "Teams",
-                1900,
-                false,
-                None,
-                "",
-            ),
-            (
-                "https://www.rust-lang.org/learn",
-                "Firefox",
-                1260,
-                false,
-                None,
-                "",
-            ),
-            (
-                "fn greet(name: &str) -> String {\n    format!(\"Hello, {name}!\")\n}",
-                "Code",
-                780,
-                false,
-                None,
-                "",
-            ),
-            ("#3CCB9B", "Figma", 500, false, None, ""),
-            (
-                "Meeting notes\n• Move the launch to the 14th\n• Ask for the new contract\n• Book the large room",
-                "OneNote",
-                200,
-                true,
-                None,
-                "",
-            ),
-            (
-                "The quarterly report is ready for review. Please add your comments before Thursday noon so the final version can go out on time.",
-                "Word",
-                40,
-                false,
-                None,
-                "",
-            ),
+        let items = [
+            Sample {
+                text: "cargo build --release && cargo test",
+                app: "Terminal",
+                ago: 5200,
+                pinned: false,
+                folder: code,
+                title: "",
+            },
+            Sample {
+                text: "SELECT name, total\nFROM invoices\nWHERE paid = 0\nORDER BY total DESC;",
+                app: "Code",
+                ago: 4100,
+                pinned: false,
+                folder: code,
+                title: "Unpaid invoices",
+            },
+            Sample {
+                text: "Hi,\n\nthank you for your message. I have received the files and will come back to you by Friday.\n\nKind regards",
+                app: "Outlook",
+                ago: 3600,
+                pinned: true,
+                folder: work,
+                title: "Received, reply by Friday",
+            },
+            Sample {
+                text: "#E8618C",
+                app: "Figma",
+                ago: 2400,
+                pinned: false,
+                folder: None,
+                title: "",
+            },
+            Sample {
+                text: "Room 4.12, second floor, entrance from the courtyard",
+                app: "Teams",
+                ago: 1900,
+                pinned: false,
+                folder: None,
+                title: "",
+            },
+            Sample {
+                text: "https://www.rust-lang.org/learn",
+                app: "Firefox",
+                ago: 1260,
+                pinned: false,
+                folder: None,
+                title: "",
+            },
+            Sample {
+                text: "fn greet(name: &str) -> String {\n    format!(\"Hello, {name}!\")\n}",
+                app: "Code",
+                ago: 780,
+                pinned: false,
+                folder: None,
+                title: "",
+            },
+            Sample {
+                text: "#3CCB9B",
+                app: "Figma",
+                ago: 500,
+                pinned: false,
+                folder: None,
+                title: "",
+            },
+            Sample {
+                text: "Meeting notes\n• Move the launch to the 14th\n• Ask for the new contract\n• Book the large room",
+                app: "OneNote",
+                ago: 200,
+                pinned: true,
+                folder: None,
+                title: "",
+            },
+            Sample {
+                text: "The quarterly report is ready for review. Please add your comments before Thursday noon so the final version can go out on time.",
+                app: "Word",
+                ago: 40,
+                pinned: false,
+                folder: None,
+                title: "",
+            },
         ];
-        for (text, app, ago, pin, folder, title) in items {
+        for x in items {
             if let Ok(id) = self.add(
                 &Content {
-                    text: text.into(),
+                    text: x.text.into(),
                     ..Default::default()
                 },
-                app,
+                x.app,
             ) {
-                place(id, ago, pin, folder, title);
+                place(id, x.ago, x.pinned, x.folder, x.title);
             }
         }
         let img = image::RgbImage::from_fn(960, 540, |x, y| {
@@ -658,16 +683,16 @@ impl Store {
             }
         });
         let mut out = std::io::Cursor::new(Vec::new());
-        if img.write_to(&mut out, image::ImageFormat::Png).is_ok() {
-            if let Ok(id) = self.add(
+        if img.write_to(&mut out, image::ImageFormat::Png).is_ok()
+            && let Ok(id) = self.add(
                 &Content {
                     png: Some(out.into_inner()),
                     ..Default::default()
                 },
                 "Snipping Tool",
-            ) {
-                place(id, 320, false, None, "");
-            }
+            )
+        {
+            place(id, 320, false, None, "");
         }
         let files = vec![
             "D:\\Reports\\Budget 2026.xlsx".to_string(),

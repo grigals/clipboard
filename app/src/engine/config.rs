@@ -222,10 +222,9 @@ pub struct Categories {
 pub fn data_dir() -> PathBuf {
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
+        && dir.join("portable.txt").exists()
     {
-        if dir.join("portable.txt").exists() {
-            return dir.to_path_buf();
-        }
+        return dir.to_path_buf();
     }
     PathBuf::from(std::env::var_os("APPDATA").unwrap_or_else(|| ".".into())).join("PasteHistory")
 }
