@@ -117,6 +117,10 @@ impl Settings {
     }
 
     /// `true` when the person goes back to the library.
+    pub fn is_recording(&self) -> bool {
+        self.recording.is_some()
+    }
+
     pub fn ui(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal, side: Rect, main: Rect) -> bool {
         let mut back = false;
         let before = self.page;
@@ -127,12 +131,15 @@ impl Settings {
             )),
             |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
-                if t::nav(ui, p, ic::BACK, "Back to clips", None, false, None).clicked() {
+                ui.horizontal(|ui| t::side_head(ui, s, p, "Settings"));
+                let row = t::nav(ui, p, ic::BACK, "Back to clips", None, false, None);
+                if t::nav_tip(row, "Back to clips", None).clicked() {
                     back = true;
                 }
                 ui.add_space(8.0);
                 for (page, ch, name, _) in PAGES {
-                    if t::nav(ui, p, ch, name, None, self.page == page, None).clicked() {
+                    let row = t::nav(ui, p, ch, name, None, self.page == page, None);
+                    if t::nav_tip(row, name, None).clicked() {
                         self.page = page;
                     }
                 }
@@ -921,6 +928,22 @@ fn category_row(ui: &mut Ui, p: &Pal, c: &cat::Category, up: bool, down: bool) -
 
 fn appearance(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     let cfg = s.cfg();
+    switch(
+        ui,
+        s,
+        p,
+        "Compact view",
+        "One line for each clip in the main window (Ctrl+M)",
+        |c| &mut c.library.compact,
+    );
+    switch(
+        ui,
+        s,
+        p,
+        "Icons only in the side menu",
+        "More room for your clips (Ctrl+B)",
+        |c| &mut c.library.narrow_side,
+    );
     t::row(ui, p, "Theme", "", |ui| {
         let mut v = cfg.appearance.theme;
         if t::segmented(

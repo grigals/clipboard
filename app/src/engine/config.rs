@@ -10,6 +10,7 @@ pub struct Config {
     pub general: General,
     pub shortcuts: Shortcuts,
     pub popup: Popup,
+    pub library: LibraryView,
     pub appearance: Appearance,
     pub history: History,
     pub privacy: Privacy,
@@ -98,6 +99,15 @@ impl Default for Popup {
             last_y: 200,
         }
     }
+}
+
+/// How the main window looks.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LibraryView {
+    pub compact: bool,
+    /// The side menu shows icons only.
+    pub narrow_side: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

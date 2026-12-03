@@ -39,6 +39,8 @@ struct Args {
     view: String,
     page: String,
     light: bool,
+    compact: bool,
+    narrow: bool,
     incognito: bool,
     /// Pixels per point of the picture; 0 keeps the screen's own.
     scale: f32,
@@ -67,6 +69,8 @@ fn args() -> Args {
             "--page" => a.page = it.next().unwrap_or_default(),
             "--dialog" => a.dialog = it.next().unwrap_or_default(),
             "--bench" => a.bench = it.next().map(PathBuf::from),
+            "--compact" => a.compact = true,
+            "--narrow" => a.narrow = true,
             "--light" => a.light = true,
             "--incognito" => a.incognito = true,
             "--scale" => {
@@ -316,6 +320,8 @@ impl App {
         let cfg = if demo {
             let mut c = Config::default();
             c.privacy.incognito = a.incognito;
+            c.library.compact = a.compact;
+            c.library.narrow_side = a.narrow;
             c.appearance.theme = if a.light {
                 ThemeMode::Light
             } else {

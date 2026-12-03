@@ -195,6 +195,7 @@ def movie():
 def stills():
     framed(shot("popup", "--view", "popup"), "popup.png", 860)
     framed(shot("image", "--view", "library", "--page", "image"), "library.png", 1040)
+    framed(shot("compact", "--view", "library", "--page", "image", "--compact", "--narrow"), "compact.png", 1040)
     framed(shot("appearance", "--view", "settings", "--page", "appearance"), "appearance.png", 1040)
     framed(shot("categories", "--view", "settings", "--page", "categories"), "categories.png", 1040)
     near = shot("incognito", "--view", "library", "--hover", "80,652")

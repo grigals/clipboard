@@ -9,6 +9,7 @@ pub mod traymenu;
 
 use crate::engine::config::{Config, Glass, ThemeMode};
 use crate::engine::listing::Filter;
+use crate::engine::shared::Shared;
 use crate::engine::store::{Clip, Kind, parse_color};
 use egui::{
     Align, Align2, Color32, CornerRadius, CursorIcon, FontData, FontDefinitions, FontFamily,
@@ -62,6 +63,8 @@ pub mod ic {
     pub const DOWN: char = '\u{E70D}';
     pub const GRIP: char = '\u{E76F}';
     pub const SORT: char = '\u{E8CB}';
+    pub const MENU: char = '\u{E700}';
+    pub const LIST: char = '\u{E8FD}';
     pub const DOC: char = '\u{E8E5}';
 }
 
@@ -590,9 +593,12 @@ pub fn icon_button_c(ui: &mut Ui, p: &Pal, ch: char, tip: &str, color: Color32) 
     }
 }
 
+/// How wide and tall an icon button is.
+const ICON_BUTTON: f32 = 32.0;
+
 /// An icon button without a tooltip of its own; `name` is what screen readers say.
 pub fn icon_button_bare(ui: &mut Ui, p: &Pal, ch: char, name: &str, color: Color32) -> Response {
-    let (r, resp) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(ICON_BUTTON), Sense::click());
     let hot = resp.hovered() || resp.has_focus();
     if hot {
         ui.painter().rect_filled(r, 8.0, p.card_hover);
@@ -842,6 +848,43 @@ pub fn chip(ui: &mut Ui, p: &Pal, label: &str, dot: Option<Color32>, on_: bool) 
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
+/// How wide the side menu is, with names and with icons only.
+pub const SIDE_WIDTH: f32 = 224.0;
+pub const NARROW_SIDE_WIDTH: f32 = 64.0;
+/// An entry narrower than this has no room for its name.
+const NAV_NAMED_WIDTH: f32 = 80.0;
+/// The middle of an entry's icon, from its left edge.
+const NAV_ICON_X: f32 = 22.0;
+
+/// The button that folds the side menu, and the menu's name beside it.
+pub fn side_head(ui: &mut Ui, s: &Shared, p: &Pal, name: &str) {
+    let narrow = s.cfg().library.narrow_side;
+    // In line with the icons below it.
+    ui.add_space(NAV_ICON_X - ICON_BUTTON / 2.0);
+    let tip = if narrow {
+        "Expand the menu (Ctrl+B)"
+    } else {
+        "Collapse the menu (Ctrl+B)"
+    };
+    if icon_button(ui, p, ic::MENU, tip).clicked() {
+        s.change_cfg(|c| c.library.narrow_side = !narrow);
+    }
+    if !narrow {
+        ui.label(egui::RichText::new(name).font(bold(p, -1.5)).color(p.faint));
+    }
+}
+
+/// Names an entry that shows only its icon.
+pub fn nav_tip(r: Response, label: &str, count: Option<usize>) -> Response {
+    if r.rect.width() >= NAV_NAMED_WIDTH {
+        return r;
+    }
+    r.on_hover_text(match count {
+        Some(n) => format!("{label} ({n})"),
+        None => label.to_string(),
+    })
+}
+
 /// An entry in a side list.
 pub fn nav(
     ui: &mut Ui,
@@ -863,11 +906,16 @@ pub fn nav(
     let ink = if selected { p.text } else { p.dim };
     icon_at(
         ui,
-        pos2(r.left() + 22.0, r.center().y),
+        pos2(r.left() + NAV_ICON_X, r.center().y),
         ch,
         15.0,
         tint.unwrap_or(if selected { p.accent } else { p.dim }),
     );
+    mark(&resp, label);
+    let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
+    if r.width() < NAV_NAMED_WIDTH {
+        return resp;
+    }
     let room = r.width() - 40.0 - if count.is_some() { 44.0 } else { 10.0 };
     let font = if selected { bold(p, 0.0) } else { body(p, 0.0) };
     one_line(
@@ -887,8 +935,7 @@ pub fn nav(
             p.faint,
         );
     }
-    mark(&resp, label);
-    resp.on_hover_cursor(CursorIcon::PointingHand)
+    resp
 }
 
 /// Lets an entry be dragged to another place in its list. Dropping something on this one gives
@@ -1296,7 +1343,6 @@ pub fn resize_edges(ui: &Ui, rect: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::shared::Shared;
     use crate::engine::store::Store;
     use egui::{Event, Modifiers, PointerButton, RawInput};
 
@@ -1377,6 +1423,46 @@ mod tests {
         frame(&ctx, &s, &mut lib, vec![press(at, false)]);
         assert_eq!(lib.filter(), Filter::Kind(Kind::Color));
         assert!(s.cfg().categories.order.is_empty());
+    }
+
+    fn click(ctx: &egui::Context, s: &Arc<Shared>, lib: &mut library::Library, at: Pos2) {
+        frame(ctx, s, lib, vec![Event::PointerMoved(at)]);
+        frame(ctx, s, lib, vec![press(at, true)]);
+        frame(ctx, s, lib, vec![press(at, false)]);
+        frame(ctx, s, lib, vec![]);
+    }
+
+    fn ctrl(key: egui::Key) -> Event {
+        Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::CTRL,
+        }
+    }
+
+    #[test]
+    fn the_side_menu_collapses_to_icons_that_still_work() {
+        let (ctx, s, mut lib) = library();
+        let menu = pos2(34.0, 64.0);
+        click(&ctx, &s, &mut lib, menu);
+        assert!(s.cfg().library.narrow_side);
+        // The icons stay where they were.
+        click(&ctx, &s, &mut lib, pos2(34.0, entry(6).y));
+        assert_eq!(lib.filter(), Filter::Kind(Kind::Color));
+        click(&ctx, &s, &mut lib, menu);
+        assert!(!s.cfg().library.narrow_side);
+    }
+
+    #[test]
+    fn the_keyboard_switches_both_compact_views() {
+        let (ctx, s, mut lib) = library();
+        let keys = vec![ctrl(egui::Key::B), ctrl(egui::Key::M)];
+        frame(&ctx, &s, &mut lib, keys.clone());
+        assert!(s.cfg().library.narrow_side && s.cfg().library.compact);
+        frame(&ctx, &s, &mut lib, keys);
+        assert!(!s.cfg().library.narrow_side && !s.cfg().library.compact);
     }
 
     #[test]

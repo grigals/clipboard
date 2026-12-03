@@ -45,6 +45,10 @@ While PasteHistory runs, `Ctrl+Shift+V` opens it in every program, including tho
 
 <img src="docs/library.png" alt="The library showing a copied image">
 
+Press `Ctrl+M` for a compact list with one line for each clip, and `Ctrl+B` to collapse the side menu to icons. Both also have buttons.
+
+<img src="docs/compact.png" alt="The library with a compact list and the side menu collapsed to icons">
+
 ## Your categories, your order
 
 <img src="docs/categories.png" alt="The Categories settings, with a switch and arrows for every category and folder">

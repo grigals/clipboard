@@ -99,9 +99,15 @@ impl Library {
             t::bold(p, 0.5),
             p.text,
         );
+        self.view_keys(ui, s);
+        let side_w = if s.cfg().library.narrow_side {
+            t::NARROW_SIDE_WIDTH
+        } else {
+            t::SIDE_WIDTH
+        };
         let side = Rect::from_min_max(
             pos2(rect.left(), bar.bottom()),
-            pos2(rect.left() + 224.0, rect.bottom()),
+            pos2(rect.left() + side_w, rect.bottom()),
         );
         let main = Rect::from_min_max(pos2(side.right(), bar.bottom()), rect.max);
         if let Some(mut st) = self.settings.take() {
@@ -118,6 +124,34 @@ impl Library {
         close
     }
 
+    /// Switches the compact views; not while keys are being chosen for a shortcut.
+    fn view_keys(&self, ui: &Ui, s: &Shared) {
+        if self.settings.as_ref().is_some_and(Settings::is_recording) {
+            return;
+        }
+        let (side, rows) = ui.ctx().input_mut(|i| {
+            (
+                i.consume_key(Modifiers::CTRL, Key::B),
+                self.settings.is_none() && i.consume_key(Modifiers::CTRL, Key::M),
+            )
+        });
+        if side {
+            s.change_cfg(|c| c.library.narrow_side = !c.library.narrow_side);
+        }
+        if rows {
+            s.change_cfg(|c| c.library.compact = !c.library.compact);
+        }
+    }
+
+    fn new_folder(&mut self, s: &Shared) {
+        let n = s.folders().len();
+        self.ask = Some(Ask::Folder(Folder {
+            id: 0,
+            name: String::new(),
+            color: COLORS[n % COLORS.len()].0.into(),
+        }));
+    }
+
     fn side(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal, r: Rect) {
         let cfg = s.cfg();
         let foot_h = 92.0;
@@ -132,21 +166,14 @@ impl Library {
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     ui.horizontal(|ui| {
-                        ui.add_space(10.0);
-                        ui.label(
-                            RichText::new("Categories")
-                                .font(t::bold(p, -1.5))
-                                .color(p.faint),
-                        );
+                        t::side_head(ui, s, p, "Categories");
+                        if cfg.library.narrow_side {
+                            return;
+                        }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = 0.0;
                             if t::icon_button(ui, p, ic::ADD, "New folder").clicked() {
-                                let n = s.folders().len();
-                                self.ask = Some(Ask::Folder(Folder {
-                                    id: 0,
-                                    name: String::new(),
-                                    color: COLORS[n % COLORS.len()].0.into(),
-                                }));
+                                self.new_folder(s);
                             }
                             if t::icon_button(ui, p, ic::SORT, "Show, hide and arrange").clicked() {
                                 self.settings = Some(Settings::at(Page::Categories));
@@ -180,9 +207,14 @@ impl Library {
                 UpdateState::Available(_) | UpdateState::Ready(..)
             );
             let resp = t::nav(ui, p, ic::SETTINGS, "Settings", None, false, None);
+            let resp = t::nav_tip(resp, "Settings", None);
             if waiting {
                 ui.painter().circle_filled(
-                    pos2(resp.rect.right() - 14.0, resp.rect.center().y),
+                    if cfg.library.narrow_side {
+                        resp.rect.right_top() + vec2(-9.0, 9.0)
+                    } else {
+                        pos2(resp.rect.right() - 14.0, resp.rect.center().y)
+                    },
                     4.0,
                     p.accent,
                 );
@@ -218,6 +250,7 @@ impl Library {
                 tint,
             )
             .interact(Sense::click_and_drag());
+            let row = t::nav_tip(row, &c.name, Some(count));
             if row.clicked() {
                 self.pick(c.filter);
             }
@@ -234,7 +267,7 @@ impl Library {
             }
             row.context_menu(|ui| self.category_menu(ui, s, &list, c));
         }
-        if folders.is_empty() {
+        if folders.is_empty() && !s.cfg().library.narrow_side {
             ui.horizontal(|ui| {
                 ui.add_space(10.0);
                 t::dim(ui, p, "Add folders for clips you use often");
@@ -276,6 +309,9 @@ impl Library {
             }
         }
         ui.separator();
+        if ui.button("New folder").clicked() {
+            self.new_folder(s);
+        }
         if ui.button("Arrange categories").clicked() {
             self.settings = Some(Settings::at(Page::Categories));
         }
@@ -347,9 +383,18 @@ impl Library {
                     &mut self.q,
                     "Search",
                     Some(ic::SEARCH),
-                    head.width() - 36.0,
+                    head.width() - 72.0,
                     id_q,
                 );
+                let compact = s.cfg().library.compact;
+                let (tip, ink) = if compact {
+                    ("Compact view is on (Ctrl+M)", p.accent)
+                } else {
+                    ("Compact view (Ctrl+M)", p.dim)
+                };
+                if t::icon_button_c(ui, p, ic::LIST, tip, ink).clicked() {
+                    s.change_cfg(|c| c.library.compact = !compact);
+                }
                 let more = t::icon_button(ui, p, ic::MORE, "More");
                 egui::Popup::menu(&more).show(|ui| {
                     ui.set_min_width(200.0);
@@ -483,7 +528,8 @@ impl Library {
         }
         let folders = s.folders();
         let ctx = ui.ctx().clone();
-        let h = 58.0;
+        let compact = s.cfg().library.compact;
+        let h = if compact { 36.0 } else { 58.0 };
         ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             let mut sa = egui::ScrollArea::vertical()
@@ -533,10 +579,7 @@ impl Library {
                         &c,
                         wide,
                         tex,
-                        crate::ui::popup::RowLook {
-                            compact: false,
-                            sel,
-                        },
+                        crate::ui::popup::RowLook { compact, sel },
                         &folders,
                     );
                     let head = c.headline();
