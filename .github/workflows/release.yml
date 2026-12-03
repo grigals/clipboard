@@ -36,5 +36,6 @@ jobs:
         shell: pwsh
         run: |
           $files = Get-ChildItem dist | ForEach-Object FullName
-          $pre = if ($env:TAG.Contains('-')) { @('--prerelease') } else { @() }
+          # @( ) keeps it a list; a lone string would be splatted letter by letter.
+          $pre = @(if ($env:TAG.Contains('-')) { '--prerelease' })
           gh release create $env:TAG @files --title "PasteHistory $env:TAG" --generate-notes @pre
