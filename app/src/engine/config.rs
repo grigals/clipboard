@@ -237,7 +237,7 @@ impl Default for Updates {
         Self {
             check: true,
             // Release builds made by the GitHub workflow know where they came from.
-            repository: option_env!("PASTEHISTORY_REPO").unwrap_or("").to_string(),
+            repository: option_env!("APP_REPO").unwrap_or("").to_string(),
             prereleases: false,
             last_check: 0,
         }

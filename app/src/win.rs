@@ -442,12 +442,25 @@ pub fn only_one() -> bool {
 #[cfg(feature = "installer")]
 /// Asks a running PasteHistory to close and waits for it.
 pub fn close_running() -> bool {
-    // SAFETY: the strings and `pid` outlive the calls, and the handle is closed once.
+    // A copy that has only just started holds the mutex before its window exists, so wait a little for it.
+    let until = Instant::now() + Duration::from_secs(10);
+    // SAFETY: the strings and `pid` outlive the calls, and each handle is closed once.
     unsafe {
-        let other = FindWindowW(w(CLASS).as_ptr(), null());
-        if other.is_null() {
-            return true;
-        }
+        let other = loop {
+            let o = FindWindowW(w(CLASS).as_ptr(), null());
+            if !o.is_null() {
+                break o;
+            }
+            let m = OpenMutexW(0x0010_0000, 0, w("Local\\PasteHistory.Running").as_ptr()); // SYNCHRONIZE
+            if m.is_null() {
+                return true;
+            }
+            CloseHandle(m);
+            if Instant::now() > until {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        };
         let mut pid = 0;
         GetWindowThreadProcessId(other, &mut pid);
         let p = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);

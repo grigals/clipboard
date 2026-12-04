@@ -79,8 +79,10 @@ def main():
 
     target = ROOT / "app" / "src" / "engine" / "emoji.txt"
     target.write_text("\n".join(out) + "\n", "utf-8", newline="\n")
-    (ROOT / "app" / "src" / "engine" / "emoji-licence.txt").write_text(
-        fetch(LICENCE).replace("\r\n", "\n").strip() + "\n", "utf-8", newline="\n")
+    # First line: the entry in THIRD-PARTY-LICENSES.txt (appkit.py notices); the rest: the licence.
+    (ROOT / "app" / "notices" / "unicode-emoji.txt").write_text(
+        "Unicode emoji data and CLDR annotations  (Unicode-3.0)  https://www.unicode.org/\n"
+        + fetch(LICENCE).replace("\r\n", "\n").strip() + "\n", "utf-8", newline="\n")
     print(len(out), "emoji,", sum(1 for x in out if x.endswith("1")), "with skin tones")
 
 

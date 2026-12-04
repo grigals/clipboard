@@ -12,7 +12,7 @@ use std::time::Duration;
 pub const CAN_INSTALL: bool = cfg!(feature = "installer");
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The repository the release workflow built this program from; empty in local builds.
-pub const HOME_REPOSITORY: &str = match option_env!("PASTEHISTORY_REPO") {
+pub const HOME_REPOSITORY: &str = match option_env!("APP_REPO") {
     Some(r) => r,
     None => "",
 };

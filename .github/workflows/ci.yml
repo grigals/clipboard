@@ -1,0 +1,19 @@
+# Managed by grigals/app-standards (appkit.py sync). Change it there.
+name: CI
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
+  workflow_dispatch:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  ci:
+    uses: grigals/app-standards/.github/workflows/app-ci.yml@v1.0.1
+    with:
+      standards-ref: v1.0.1

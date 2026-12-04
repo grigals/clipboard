@@ -37,7 +37,7 @@ Open an issue with your Windows version, the PasteHistory version (Settings › 
 
 `app/target` grows with every build setting it has seen. `python scripts/tidy.py` removes the leftovers (`--dry-run` to look first).
 
-After changing dependencies, run `python scripts/licenses.py` to renew [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
+After changing dependencies, run `python ../app-standards/scripts/appkit.py notices` to renew [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
 
 ## Licence
 
