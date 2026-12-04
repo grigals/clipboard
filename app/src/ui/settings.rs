@@ -2,6 +2,7 @@
 
 use crate::engine::categories as cat;
 use crate::engine::config::{Config, FONT_SIZES, Glass, Place, ThemeMode};
+use crate::engine::languages;
 use crate::engine::shared::Shared;
 use crate::engine::update::{self, UpdateState};
 use crate::ui::{self as t, Look, Pal, ic};
@@ -858,42 +859,61 @@ fn general(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
         p,
         "Translate into",
         "Language for the Translate button",
-        |ui| {
-            let cfg = s.cfg();
-            let langs = [
-                ("en", "English"),
-                ("lv", "Latvian"),
-                ("de", "German"),
-                ("fr", "French"),
-                ("es", "Spanish"),
-                ("it", "Italian"),
-                ("pl", "Polish"),
-                ("lt", "Lithuanian"),
-                ("et", "Estonian"),
-                ("uk", "Ukrainian"),
-                ("sv", "Swedish"),
-                ("pt", "Portuguese"),
-                ("nl", "Dutch"),
-                ("ja", "Japanese"),
-            ];
-            let now = langs
-                .iter()
-                .find(|l| l.0 == cfg.general.translate_to)
-                .map_or(cfg.general.translate_to.as_str(), |l| l.1);
-            egui::ComboBox::from_id_salt("lang")
-                .selected_text(now)
-                .show_ui(ui, |ui| {
-                    for (code, name) in langs {
-                        if ui
-                            .selectable_label(cfg.general.translate_to == code, name)
-                            .clicked()
-                        {
-                            s.change_cfg(|c| c.general.translate_to = code.into());
-                        }
-                    }
-                });
-        },
+        |ui| language_choice(ui, s, p),
     );
+}
+
+/// The "Translate into" list, with a box on top to find a language by typing.
+fn language_choice(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+    let now = s.cfg().general.translate_to.clone();
+    let find_id = Id::unique("lang-find");
+    let combo = egui::ComboBox::from_id_salt("lang")
+        .selected_text(languages::name_of(&now))
+        .width(240.0)
+        .height(320.0)
+        // Clicking into the find box must not close the list.
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show_ui(ui, |ui| {
+            let mut query: String = ui.data(|d| d.get_temp(find_id)).unwrap_or_default();
+            let field = t::field(
+                ui,
+                p,
+                &mut query,
+                "Find a language",
+                Some(ic::SEARCH),
+                ui.available_width(),
+                find_id,
+            );
+            if !field.has_focus() && query.is_empty() {
+                field.request_focus();
+            }
+            let found = languages::find(&query);
+            // Enter takes the first language found.
+            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let mut pick = enter.then(|| found.first().map(|l| l.code)).flatten();
+            if found.is_empty() {
+                t::dim(ui, p, "No language found");
+            }
+            for l in found {
+                let text = if l.native == l.name {
+                    l.name.to_string()
+                } else {
+                    format!("{}  \u{b7}  {}", l.name, l.native)
+                };
+                if ui.selectable_label(now == l.code, text).clicked() {
+                    pick = Some(l.code);
+                }
+            }
+            if let Some(code) = pick {
+                s.change_cfg(|c| c.general.translate_to = code.into());
+                ui.close();
+            }
+            ui.data_mut(|d| d.insert_temp(find_id, query));
+        });
+    // The list opens with an empty find box each time.
+    if combo.inner.is_none() {
+        ui.data_mut(|d| d.remove::<String>(find_id));
+    }
 }
 
 fn popup(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
