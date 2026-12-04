@@ -54,6 +54,8 @@ struct Args {
     /// Where the pointer rests in the picture, to show a tooltip.
     hover: Option<egui::Pos2>,
     hidden: bool,
+    /// Invented clips in memory without taking a picture: for the CPU and memory probe.
+    demo: bool,
     install: bool,
     uninstall: bool,
     silent: bool,
@@ -89,6 +91,7 @@ fn args() -> Args {
                 })
             }
             "--hidden" => a.hidden = true,
+            "--demo" => a.demo = true,
             "--install" => a.install = true,
             "--uninstall" => a.uninstall = true,
             "--silent" => a.silent = true,
@@ -114,7 +117,8 @@ fn main() {
     if let Some(out) = &a.bench {
         std::process::exit(if bench::run(out).is_ok() { 0 } else { 2 });
     }
-    if a.shot.is_none() {
+    // A picture or the demo never touches the installed copy or a running one.
+    if a.shot.is_none() && !a.demo {
         crash::watch();
         #[cfg(feature = "installer")]
         if a.silent && (a.install || a.uninstall) {
@@ -153,7 +157,7 @@ fn icon() -> egui::IconData {
 }
 
 fn run(a: Args) -> eframe::Result {
-    let demo = a.shot.is_some();
+    let demo = a.shot.is_some() || a.demo;
     let setup = cfg!(feature = "installer") && (a.install || a.uninstall || a.view == "setup");
     let size = match a.view.as_str() {
         #[cfg(feature = "installer")]
@@ -317,7 +321,7 @@ fn palette(ctx: &egui::Context, s: &Shared) -> Pal {
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>, a: Args) -> engine::sql::Result<App> {
-        let demo = a.shot.is_some();
+        let demo = a.shot.is_some() || a.demo;
         let cfg = if demo {
             let mut c = Config::default();
             c.privacy.incognito = a.incognito;

@@ -16,7 +16,7 @@ const MANIFEST: &str = r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" man
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=assets/icon.ico");
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-env-changed=PASTEHISTORY_REPO");
+    println!("cargo:rerun-if-env-changed=APP_REPO");
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let machine: u16 = match std::env::var("CARGO_CFG_TARGET_ARCH")
         .unwrap_or_default()
