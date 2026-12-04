@@ -205,11 +205,11 @@ unsafe fn flag_fonts(dw: &IDWriteFactory5) -> Option<IDWriteFontCollection> {
     }
 }
 
-/// Country flags are two regional letters; England, Scotland and Wales are a black flag
-/// followed by tag letters. Windows' own font draws neither as a flag.
+/// Country flags are two regional letters, which Windows' own font draws as letters.
+/// England, Scotland and Wales (a black flag with tag letters) are left to Windows: DirectWrite
+/// doesn't join their tags into one picture with the flag font either.
 fn is_flag(text: &str) -> bool {
-    text.chars()
-        .any(|c| matches!(c, '\u{1F1E6}'..='\u{1F1FF}' | '\u{E0020}'..='\u{E007F}'))
+    text.chars().any(|c| matches!(c, '\u{1F1E6}'..='\u{1F1FF}'))
 }
 
 /// Windows keeps blue first; egui wants red first. Both are premultiplied.
@@ -248,11 +248,7 @@ mod tests {
     #[test]
     fn flags_are_drawn_in_colour() {
         let p = Painter::new().expect("DirectWrite");
-        for flag in [
-            "🇱🇻",
-            "🇺🇸",
-            "🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}",
-        ] {
+        for flag in ["🇱🇻", "🇺🇸", "🇯🇵"] {
             let img = p.draw(flag, 48).expect("a picture");
             assert!(
                 coloured(&img),
@@ -264,10 +260,10 @@ mod tests {
     #[test]
     fn only_flags_use_the_flag_font() {
         assert!(is_flag("🇱🇻"));
-        assert!(is_flag(
+        assert!(!is_flag("🏁"));
+        assert!(!is_flag(
             "🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}"
         ));
-        assert!(!is_flag("🏁"));
         assert!(!is_flag("🏳️‍🌈"));
         assert!(!is_flag("📟"));
     }
