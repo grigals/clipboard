@@ -287,6 +287,9 @@ pub fn fonts(ctx: &egui::Context) {
     let icon = load("icon", &["SegoeIcons.ttf", "segmdl2.ttf"]);
     let mono = load("mono", &["CascadiaMono.ttf", "consola.ttf"]);
     let sym = load("sym", &["seguisym.ttf"]);
+    // Colour emoji in clip text. They come before Segoe UI Symbol, whose emoji are black and
+    // white; the built-in flag font comes first, as Windows' emoji font has no country flags.
+    let emoji = load("emoji", &["seguiemj.ttf"]);
     let mut more = vec![];
     for (name, file) in [
         ("cjk", "msyh.ttc"),
@@ -298,6 +301,10 @@ pub fn fonts(ctx: &egui::Context) {
             more.push(name.to_string());
         }
     }
+    f.font_data.insert(
+        "flags".into(),
+        Arc::new(FontData::from_static(crate::emoji_art::FLAG_FONT)),
+    );
     let base = f
         .families
         .get(&FontFamily::Proportional)
@@ -306,6 +313,10 @@ pub fn fonts(ctx: &egui::Context) {
     let mut prop = vec![];
     if ui {
         prop.push("ui".to_string());
+    }
+    prop.push("flags".to_string());
+    if emoji {
+        prop.push("emoji".to_string());
     }
     if sym {
         prop.push("sym".to_string());
