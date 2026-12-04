@@ -189,10 +189,10 @@ impl Settings {
             && ui
                 .ctx()
                 .input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::F));
-        if s.cfg().library.narrow_side {
+        if s.cfg().library.side_icons_only {
             let row = t::nav(ui, p, ic::SEARCH, "Find a setting", None, false, None);
             if t::nav_tip(row, "Find a setting (Ctrl+F)", None).clicked() || find {
-                s.change_cfg(|c| c.library.narrow_side = false);
+                s.change_cfg(|c| c.library.side_icons_only = false);
                 ui.memory_mut(|m| m.request_focus(id));
             }
             return;
@@ -362,7 +362,7 @@ impl Settings {
             ),
             (
                 "Open the library",
-                "Shows this window",
+                "Shows the library window",
                 cfg.shortcuts.library.clone(),
             ),
             (
@@ -677,8 +677,8 @@ impl Settings {
             s,
             p,
             "Check automatically",
-            "Once a day, in the background",
-            |c| &mut c.updates.automatic,
+            "Once a day; nothing is downloaded until you choose",
+            |c| &mut c.updates.check,
         );
         switch(
             ui,
@@ -842,14 +842,14 @@ fn general(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
         s,
         p,
         "Start in the tray",
-        "Opens without showing this window",
+        "Opens without showing the window",
         |c| &mut c.general.start_hidden,
     );
     switch(
         ui,
         s,
         p,
-        "Keep running when this window is closed",
+        "Keep running in the tray when closed",
         "Off: the close button quits PasteHistory",
         |c| &mut c.general.close_to_tray,
     );
@@ -921,9 +921,14 @@ fn popup(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
         "The whole clip beside the list",
         |c| &mut c.popup.show_preview,
     );
-    switch(ui, s, p, "Compact rows", "More clips at a glance", |c| {
-        &mut c.popup.compact
-    });
+    switch(
+        ui,
+        s,
+        p,
+        "Compact list",
+        "More clips at a glance in the popup",
+        |c| &mut c.popup.compact,
+    );
     switch(
         ui,
         s,
@@ -1083,7 +1088,7 @@ fn appearance(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
             ui,
             s,
             p,
-            "Compact view",
+            "Compact list",
             "One line for each clip (Ctrl+M)",
             |c| &mut c.library.compact,
         );
@@ -1093,7 +1098,7 @@ fn appearance(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
             p,
             "Icons only in the side menu",
             "More room for your clips (Ctrl+B)",
-            |c| &mut c.library.narrow_side,
+            |c| &mut c.library.side_icons_only,
         );
     });
 }
@@ -1107,15 +1112,15 @@ fn colours(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
             p,
             &mut v,
             &[
-                (ThemeMode::System, "Like Windows"),
-                (ThemeMode::Dark, "Dark"),
+                (ThemeMode::System, "Same as Windows"),
                 (ThemeMode::Light, "Light"),
+                (ThemeMode::Dark, "Dark"),
             ],
         ) {
             s.change_cfg(|c| c.appearance.theme = v);
         }
     });
-    t::row(ui, p, "Colour", "Of what is chosen", |ui| {
+    t::row(ui, p, "Accent colour", "Of what is chosen", |ui| {
         let now = t::hex(&cfg.appearance.accent);
         let mut rgb = [now.r(), now.g(), now.b()];
         if ui
@@ -1337,10 +1342,13 @@ fn data(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
         |ui| {
             if t::button(ui, p, None, "Reset", Look::Danger).clicked() {
                 s.change_cfg(|c| {
-                    let keep = (c.updates.clone(), c.general.start_with_windows);
+                    // Usage data in state.json isn't a setting, so it stays too.
+                    let old = std::mem::take(c);
                     *c = Config::default();
-                    c.updates = keep.0;
-                    c.general.start_with_windows = keep.1;
+                    c.updates = old.updates;
+                    c.general.start_with_windows = old.general.start_with_windows;
+                    c.emoji.recent = old.emoji.recent;
+                    (c.popup.last_x, c.popup.last_y) = (old.popup.last_x, old.popup.last_y);
                 });
                 s.toast("Settings reset");
             }
@@ -1393,4 +1401,94 @@ fn about_page(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
         &format!("{n} clips in {} folders", s.folders().len()),
         |_| {},
     );
+    t::row(ui, p, "Licence", "MIT", |ui| {
+        if t::button(ui, p, Some(ic::OPEN), "Open", Look::Quiet).clicked() {
+            open_beside_exe(LICENCE);
+        }
+    });
+    t::row(
+        ui,
+        p,
+        "Third-party licences",
+        "The open-source parts PasteHistory is built with",
+        |ui| {
+            if t::button(ui, p, Some(ic::OPEN), "Open", Look::Quiet).clicked() {
+                open_beside_exe(THIRD_PARTY);
+            }
+        },
+    );
+    t::row(
+        ui,
+        p,
+        "Details for a report",
+        "Version and Windows build, to paste into a problem report",
+        |ui| {
+            if t::button(ui, p, None, "Copy", Look::Quiet).clicked() {
+                ui.ctx().copy_text(report_details(win::build_number()));
+                s.toast("Copied");
+            }
+        },
+    );
+    let dir = crate::crash::folder();
+    let crashes = crate::crash::count(&dir);
+    t::row(
+        ui,
+        p,
+        "Crash reports",
+        &crate::crash::summary(crashes),
+        |ui| {
+            if crashes > 0 && t::button(ui, p, Some(ic::OPEN), "Open", Look::Quiet).clicked() {
+                win::open(&dir.display().to_string());
+            }
+        },
+    );
+}
+
+/// A file shipped beside the exe, and its name in the repository.
+struct Shipped {
+    /// The setup names it LICENSE.txt; the portable zip keeps the repository's name.
+    beside_exe: &'static [&'static str],
+    in_repo: &'static str,
+}
+
+const LICENCE: Shipped = Shipped {
+    beside_exe: &["LICENSE.txt", "LICENSE"],
+    in_repo: "LICENSE",
+};
+const THIRD_PARTY: Shipped = Shipped {
+    beside_exe: &["THIRD-PARTY-LICENSES.txt"],
+    in_repo: "THIRD-PARTY-LICENSES.txt",
+};
+
+/// Installed and portable copies keep their licence files beside the exe;
+/// a build without them opens the copy on GitHub.
+fn open_beside_exe(f: Shipped) {
+    let dir = std::env::current_exe()
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.to_path_buf()));
+    let here = dir.and_then(|d| {
+        f.beside_exe
+            .iter()
+            .map(|name| d.join(name))
+            .find(|path| path.is_file())
+    });
+    match here {
+        Some(path) => win::open(&path.display().to_string()),
+        None => win::open(&format!(
+            "https://github.com/{}/blob/main/{}",
+            update::HOME_REPOSITORY,
+            f.in_repo
+        )),
+    }
+}
+
+fn report_details(build: u32) -> String {
+    format!(
+        "PasteHistory {}
+Windows build {build}
+{}
+",
+        update::VERSION,
+        std::env::consts::ARCH
+    )
 }

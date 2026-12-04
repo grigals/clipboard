@@ -1,4 +1,4 @@
-//! The settings file: `%APPDATA%\PasteHistory\config.json` (or beside the program when a
+//! The settings file: `%APPDATA%\PasteHistory\settings.json` (or beside the program when a
 //! `portable.txt` file sits next to it).
 
 use serde::{Deserialize, Serialize};
@@ -108,7 +108,7 @@ impl Default for Popup {
 pub struct LibraryView {
     pub compact: bool,
     /// The side menu shows icons only.
-    pub narrow_side: bool,
+    pub side_icons_only: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -204,7 +204,7 @@ impl Default for Privacy {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Updates {
-    pub automatic: bool,
+    pub check: bool,
     /// "owner/name" on GitHub.
     pub repository: String,
     pub prereleases: bool,
@@ -213,7 +213,7 @@ pub struct Updates {
 impl Default for Updates {
     fn default() -> Self {
         Self {
-            automatic: true,
+            check: true,
             // Release builds made by the GitHub workflow know where they came from.
             repository: option_env!("PASTEHISTORY_REPO").unwrap_or("").to_string(),
             prereleases: false,
@@ -254,7 +254,7 @@ pub fn data_dir() -> PathBuf {
 }
 
 pub fn config_path() -> PathBuf {
-    data_dir().join("config.json")
+    data_dir().join("settings.json")
 }
 
 impl Config {

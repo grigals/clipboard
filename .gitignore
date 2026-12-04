@@ -16,6 +16,9 @@ target/
 .env*
 config.toml
 config.json
+config.old.json
+settings.json
+state.json
 # Build settings, not user settings
 !/app/.cargo/config.toml
 crashes/
@@ -25,3 +28,4 @@ error.txt
 !/app/assets/icon.png
 !/docs/*.png
 !/docs/demo.gif
+!/docs/demo-dark.gif

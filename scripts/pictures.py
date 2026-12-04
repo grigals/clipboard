@@ -1,6 +1,8 @@
 """Draws the README pictures and the GIF from the program's own --screenshot mode.
 
-Only invented clips are shown; the real history is never opened.
+Every picture comes in the light theme (name.png), shown in the README, and the dark
+theme (name-dark.png), folded away below it. Only invented clips are shown; the real
+history is never opened.
 Needs Pillow, NumPy, ffmpeg and `cargo build --release` in app/.
 """
 import os
@@ -91,36 +93,44 @@ PASTED = [
 ]
 
 
-def editor(lines, caret):
+# Colours of the made-up mail window: page, title bar, title, icons, labels, text, lines, caret, border.
+MAIL = {
+    "light": ((251, 251, 253), (240, 242, 247), (28, 32, 44), (96, 102, 118), (110, 116, 132), (24, 28, 38), (222, 225, 233), (60, 110, 240), (208, 212, 222)),
+    "dark": ((30, 33, 43), (38, 42, 54), (224, 228, 238), (160, 166, 182), (136, 143, 160), (232, 235, 243), (50, 54, 68), (120, 160, 255), (62, 67, 84)),
+}
+
+
+def editor(lines, caret, theme):
     """A plain, made-up mail window to paste into."""
+    page, bar, title, icon, label_ink, ink, rule, caret_ink, border = MAIL[theme]
     k = 2
     w, h = 800, 500
-    img = Image.new("RGBA", (w * k, h * k), (30, 33, 43, 255))
+    img = Image.new("RGBA", (w * k, h * k), (*page, 255))
     d = ImageDraw.Draw(img)
-    d.rectangle((0, 0, w * k, 44 * k), fill=(38, 42, 54, 255))
-    d.text((20 * k, 22 * k), "New message", font=font(14 * k, True), fill=(224, 228, 238), anchor="lm")
+    d.rectangle((0, 0, w * k, 44 * k), fill=(*bar, 255))
+    d.text((20 * k, 22 * k), "New message", font=font(14 * k, True), fill=title, anchor="lm")
     for i in range(3):
         cx, cy, r = (w - 122 + i * 46) * k, 22 * k, 5 * k
         if i == 0:
-            d.line((cx - r, cy, cx + r, cy), fill=(160, 166, 182), width=k)
+            d.line((cx - r, cy, cx + r, cy), fill=icon, width=k)
         elif i == 1:
-            d.rectangle((cx - r, cy - r, cx + r, cy + r), outline=(160, 166, 182), width=k)
+            d.rectangle((cx - r, cy - r, cx + r, cy + r), outline=icon, width=k)
         else:
-            d.line((cx - r, cy - r, cx + r, cy + r), fill=(160, 166, 182), width=k)
-            d.line((cx - r, cy + r, cx + r, cy - r), fill=(160, 166, 182), width=k)
+            d.line((cx - r, cy - r, cx + r, cy + r), fill=icon, width=k)
+            d.line((cx - r, cy + r, cx + r, cy - r), fill=icon, width=k)
     for i, (label, value) in enumerate((("To", "The whole team"), ("Subject", "Report"))):
         y = (70 + i * 40) * k
-        d.text((24 * k, y), label, font=font(14 * k), fill=(136, 143, 160), anchor="lm")
-        d.text((96 * k, y), value, font=font(14 * k), fill=(224, 228, 238), anchor="lm")
-        d.line((24 * k, y + 20 * k, (w - 24) * k, y + 20 * k), fill=(50, 54, 68), width=k)
+        d.text((24 * k, y), label, font=font(14 * k), fill=label_ink, anchor="lm")
+        d.text((96 * k, y), value, font=font(14 * k), fill=ink, anchor="lm")
+        d.line((24 * k, y + 20 * k, (w - 24) * k, y + 20 * k), fill=rule, width=k)
     y = 168 * k
     for line in lines:
-        d.text((24 * k, y), line, font=font(16 * k), fill=(232, 235, 243), anchor="lm")
+        d.text((24 * k, y), line, font=font(16 * k), fill=ink, anchor="lm")
         y += 28 * k
     if caret:
         x = 24 * k + d.textlength(lines[-1], font=font(16 * k)) + 2 * k
-        d.line((x, y - 38 * k, x, y - 18 * k), fill=(120, 160, 255), width=k)
-    d.rounded_rectangle((0, 0, w * k - 1, h * k - 1), 11 * k, outline=(62, 67, 84, 255), width=k)
+        d.line((x, y - 38 * k, x, y - 18 * k), fill=caret_ink, width=k)
+    d.rounded_rectangle((0, 0, w * k - 1, h * k - 1), 11 * k, outline=(*border, 255), width=k)
     return fit(img, w)
 
 
@@ -144,15 +154,16 @@ def keycaps(canvas, keys, caption):
     canvas.alpha_composite(layer.resize((SIZE[0], 104), Image.LANCZOS), (0, 680))
 
 
-def movie():
+def movie(theme):
     word = "report"
-    pops = [rounded(shot(f"q{i}", "--view", "popup", "--type", word[:i], scale=1), 10) for i in range(len(word) + 1)]
+    flags = THEMES[theme]
+    pops = [rounded(shot(f"q{theme}{i}", "--view", "popup", "--type", word[:i], *flags, scale=1), 10) for i in range(len(word) + 1)]
     back = wallpaper(*SIZE)
     frames = []
 
     def add(ms, lines, caret=True, pop=None, fade=1.0, keys=(), caption=""):
         c = back.copy()
-        place(c, editor(lines, caret), (90, 60))
+        place(c, editor(lines, caret, theme), (90, 60))
         if pop is not None:
             place(c, pops[pop], (420, 130 + round(14 * (1 - fade))), fade)
         if keys:
@@ -182,25 +193,44 @@ def movie():
 
     listing = []
     for i, (img, ms) in enumerate(frames):
-        img.save(tmp / f"f{i:03}.png")
-        listing += [f"file 'f{i:03}.png'", f"duration {ms / 1000}"]
-    listing.append(f"file 'f{len(frames) - 1:03}.png'")
+        img.save(tmp / f"f{theme}{i:03}.png")
+        listing += [f"file 'f{theme}{i:03}.png'", f"duration {ms / 1000}"]
+    listing.append(f"file 'f{theme}{len(frames) - 1:03}.png'")
     (tmp / "list.txt").write_text("\n".join(listing))
     quiet = ["ffmpeg", "-y", "-loglevel", "error"]
     source = ["-f", "concat", "-safe", "0", "-i", "list.txt"]
     subprocess.run([*quiet, *source, "-vf", "palettegen=max_colors=255:stats_mode=full:reserve_transparent=1", "pal.png"], cwd=tmp, check=True)
-    subprocess.run([*quiet, *source, "-i", "pal.png", "-lavfi", "fps=25[a];[a]mpdecimate=hi=1:lo=1:frac=0[b];[b][1:v]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle", "-fps_mode", "vfr", "-loop", "0", "-final_delay", "260", str(DOCS / "demo.gif")], cwd=tmp, check=True)
+    subprocess.run([*quiet, *source, "-i", "pal.png", "-lavfi", "fps=25[a];[a]mpdecimate=hi=1:lo=1:frac=0[b];[b][1:v]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle", "-fps_mode", "vfr", "-loop", "0", "-final_delay", "260", str(DOCS / named("demo.gif", theme))], cwd=tmp, check=True)
 
 
-def stills():
-    framed(shot("popup", "--view", "popup"), "popup.png", 860)
-    framed(shot("image", "--view", "library", "--page", "image"), "library.png", 1040)
-    framed(shot("compact", "--view", "library", "--page", "image", "--compact", "--narrow"), "compact.png", 1040)
-    framed(shot("appearance", "--view", "settings", "--page", "appearance"), "appearance.png", 1040)
-    framed(shot("categories", "--view", "settings", "--page", "categories"), "categories.png", 1040)
-    near = shot("incognito", "--view", "library", "--hover", "80,652")
+# The program's flags for each theme; the README shows light and folds dark away.
+THEMES = {"light": ["--light"], "dark": []}
+
+
+def named(name, theme):
+    """popup.png in the light theme, popup-dark.png in the dark one."""
+    stem, dot, ext = name.rpartition(".")
+    return name if theme == "light" else f"{stem}-{theme}{dot}{ext}"
+
+
+def stills(theme):
+    flags = THEMES[theme]
+
+    def take(name, *args):
+        return shot(f"{theme}-{name}", *args, *flags)
+
+    framed(take("popup", "--view", "popup"), named("popup.png", theme), 860)
+    framed(take("image", "--view", "library", "--page", "image"), named("library.png", theme), 1040)
+    framed(take("compact", "--view", "library", "--page", "image", "--compact", "--narrow"), named("compact.png", theme), 1040)
+    framed(take("appearance", "--view", "settings", "--page", "appearance"), named("appearance.png", theme), 1040)
+    framed(take("categories", "--view", "settings", "--page", "categories"), named("categories.png", theme), 1040)
+    near = take("incognito", "--view", "library", "--hover", "80,652")
     near = near.crop((0, round(470 * 1.5), round(592 * 1.5), near.height))
-    framed(near, "incognito.png", 880, (1600, 720))
+    framed(near, named("incognito.png", theme), 880, (1600, 720))
+
+
+def themes():
+    """Both themes side by side, the one picture that shows them together."""
     canvas = wallpaper(1600, 900)
     light, dark = (fit(shot("t" + a, "--view", "library", *a.split()), 960) for a in ("--light", ""))
     place(canvas, light, (120, 80))
@@ -210,5 +240,7 @@ def stills():
 
 if __name__ == "__main__":
     DOCS.mkdir(exist_ok=True)
-    stills()
-    movie()
+    for theme in THEMES:
+        stills(theme)
+        movie(theme)
+    themes()

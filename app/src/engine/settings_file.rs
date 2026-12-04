@@ -1,8 +1,31 @@
 //! Reading and saving the settings file without losing what others wrote in it.
+//!
+//! Preferences live in `settings.json`; usage data the app keeps for itself (recent emoji,
+//! where the popup was, when updates were last checked) lives in `state.json` beside it.
 
 use super::config::Config;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+
+/// Keys that older versions used, and the shared names that replaced them.
+const RENAMED: [(&str, &str); 2] = [
+    ("/updates/automatic", "/updates/check"),
+    ("/library/narrow_side", "/library/side_icons_only"),
+];
+
+/// Usage data, not preferences: saved to `state.json`, not the settings file.
+const STATE: [&str; 4] = [
+    "/emoji/recent",
+    "/popup/last_x",
+    "/popup/last_y",
+    "/updates/last_check",
+];
+
+const STATE_FILE: &str = "state.json";
+/// Where version 0.1 kept its settings.
+const OLDER_FILE: &str = "config.json";
+/// What the older file is renamed to once its settings are in the new one.
+const RETIRED_FILE: &str = "config.old.json";
 
 /// The file as it was last read or written.
 pub struct SettingsFile {
@@ -22,10 +45,15 @@ impl SettingsFile {
         &self.path
     }
 
+    fn state_path(&self) -> PathBuf {
+        self.path.with_file_name(STATE_FILE)
+    }
+
     /// A missing file gives the defaults, a broken one an error to show.
     pub fn load(&mut self) -> Result<Config, String> {
         self.known = self.read()?;
-        Ok(understand(&self.known))
+        let state = read_state(&self.state_path());
+        Ok(understand(&with_state(&self.known, &state)))
     }
 
     /// Writes our changes into whatever the file holds now, and returns the outcome.
@@ -33,38 +61,124 @@ impl SettingsFile {
         let base = serde_json::to_value(understand(&self.known)).map_err(|e| e.to_string())?;
         let ours = serde_json::to_value(ours).map_err(|e| e.to_string())?;
         // A file broken by a half-done edit is left alone.
-        let merged = merge(Some(&base), &ours, Some(&self.read()?));
+        let mut merged = merge(Some(&base), &ours, Some(&self.read()?));
+        let state = split_state(&mut merged, &ours);
         write(&self.path, &merged)?;
-        let cfg = understand(&merged);
+        write(&self.state_path(), &state)?;
+        self.retire_older();
+        let cfg = understand(&with_state(&merged, &state));
         self.known = merged;
         Ok(cfg)
     }
 
     fn read(&self) -> Result<Value, String> {
-        match std::fs::read_to_string(&self.path) {
-            Ok(t) => {
-                let v: Value = serde_json::from_str(t.trim_start_matches('\u{feff}'))
-                    .map_err(|e| e.to_string())?;
-                if v.is_object() {
-                    Ok(v)
-                } else {
-                    Err("it should be one { … } block".into())
-                }
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => self.read_older(),
-            Err(e) => Err(e.to_string()),
-        }
+        let v = match read_json(&self.path)? {
+            Some(v) => v,
+            None => self.read_older()?,
+        };
+        Ok(renamed(v))
     }
 
-    /// The first beta kept its settings in config.toml.
+    /// Version 0.1 used config.json, and the first beta config.toml.
     fn read_older(&self) -> Result<Value, String> {
-        match std::fs::read_to_string(self.path.with_extension("toml")) {
+        if let Some(v) = read_json(&self.path.with_file_name(OLDER_FILE))? {
+            return Ok(v);
+        }
+        match std::fs::read_to_string(self.path.with_file_name("config.toml")) {
             Ok(t) => {
                 Ok(toml::from_str(t.trim_start_matches('\u{feff}')).unwrap_or_else(|_| empty()))
             }
             Err(_) => Ok(empty()),
         }
     }
+
+    /// Once the settings are saved under the new name, the older file would only mislead
+    /// someone editing it by hand.
+    fn retire_older(&self) {
+        let older = self.path.with_file_name(OLDER_FILE);
+        if older != self.path && older.exists() {
+            let _ = std::fs::rename(&older, self.path.with_file_name(RETIRED_FILE));
+        }
+    }
+}
+
+/// `None` when there is no file; an error when it isn't one JSON object.
+fn read_json(path: &Path) -> Result<Option<Value>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(t) => {
+            let v: Value = serde_json::from_str(t.trim_start_matches('\u{feff}'))
+                .map_err(|e| e.to_string())?;
+            if v.is_object() {
+                Ok(Some(v))
+            } else {
+                Err("it should be one { … } block".into())
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Usage data is never worth an error: a damaged file starts over.
+fn read_state(path: &Path) -> Value {
+    read_json(path).ok().flatten().unwrap_or_else(empty)
+}
+
+/// Moves values from older key names to the shared ones; a value already under the new
+/// name wins.
+fn renamed(mut v: Value) -> Value {
+    for (old, new) in RENAMED {
+        if let Some(x) = remove_at(&mut v, old)
+            && v.pointer(new).is_none()
+        {
+            set_at(&mut v, new, x);
+        }
+    }
+    v
+}
+
+/// The settings with the usage data laid over them. Values still in the settings file
+/// (from an older version) count until `state.json` has its own.
+fn with_state(settings: &Value, state: &Value) -> Value {
+    let mut out = settings.clone();
+    for p in STATE {
+        if let Some(x) = state.pointer(p) {
+            set_at(&mut out, p, x.clone());
+        }
+    }
+    out
+}
+
+/// Takes the usage data out of `settings`, and returns ours.
+fn split_state(settings: &mut Value, ours: &Value) -> Value {
+    let mut state = empty();
+    for p in STATE {
+        remove_at(settings, p);
+        if let Some(x) = ours.pointer(p) {
+            set_at(&mut state, p, x.clone());
+        }
+    }
+    state
+}
+
+fn set_at(v: &mut Value, pointer: &str, x: Value) {
+    let mut at = v;
+    let mut keys = pointer.split('/').skip(1).peekable();
+    while let Some(k) = keys.next() {
+        let Value::Object(m) = at else {
+            return;
+        };
+        if keys.peek().is_none() {
+            m.insert(k.to_string(), x);
+            return;
+        }
+        at = m.entry(k).or_insert_with(empty);
+    }
+}
+
+fn remove_at(v: &mut Value, pointer: &str) -> Option<Value> {
+    let (parent, key) = pointer.rsplit_once('/')?;
+    v.pointer_mut(parent)?.as_object_mut()?.remove(key)
 }
 
 fn empty() -> Value {
@@ -145,7 +259,7 @@ mod tests {
             Folder(d)
         }
         fn file(&self) -> PathBuf {
-            self.0.join("config.json")
+            self.0.join("settings.json")
         }
     }
     impl Drop for Folder {
@@ -202,6 +316,54 @@ mod tests {
         assert!(c.popup.compact);
         assert_eq!(c.history.max_items, 50);
         assert!(std::fs::read_to_string(d.file()).unwrap().contains("mine"));
+    }
+
+    #[test]
+    fn older_settings_move_to_the_new_file_and_names() {
+        let d = Folder::new("older");
+        let old = r#"{"updates":{"automatic":false},"library":{"narrow_side":true},"emoji":{"recent":["x"]}}"#;
+        std::fs::write(d.0.join("config.json"), old).unwrap();
+        let mut f = SettingsFile::new(d.file());
+        let c = f.load().unwrap();
+        assert!(!c.updates.check && c.library.side_icons_only);
+        assert_eq!(c.emoji.recent, ["x"]);
+        f.save(&c).unwrap();
+        let saved = std::fs::read_to_string(d.file()).unwrap();
+        assert!(!saved.contains("automatic") && !saved.contains("narrow_side"));
+        assert!(!d.0.join("config.json").exists() && d.0.join("config.old.json").exists());
+        assert_eq!(SettingsFile::new(d.file()).load().unwrap(), c);
+    }
+
+    #[test]
+    fn usage_data_is_kept_apart_from_the_settings() {
+        let d = Folder::new("state");
+        let mut f = SettingsFile::new(d.file());
+        let mut c = f.load().unwrap();
+        c.emoji.recent = vec!["y".into()];
+        c.popup.last_x = 321;
+        c.updates.last_check = 99;
+        f.save(&c).unwrap();
+        let settings = std::fs::read_to_string(d.file()).unwrap();
+        assert!(!settings.contains("recent") && !settings.contains("last_"));
+        let state = std::fs::read_to_string(d.0.join("state.json")).unwrap();
+        assert!(state.contains("recent") && state.contains("last_x"));
+        assert_eq!(SettingsFile::new(d.file()).load().unwrap(), c);
+    }
+
+    #[test]
+    fn a_damaged_state_file_only_forgets_the_usage_data() {
+        let d = Folder::new("badstate");
+        std::fs::write(d.file(), r#"{"popup":{"compact":true}}"#).unwrap();
+        std::fs::write(d.0.join("state.json"), "{ half").unwrap();
+        let c = SettingsFile::new(d.file()).load().unwrap();
+        assert!(c.popup.compact);
+        assert!(c.emoji.recent.is_empty());
+    }
+
+    #[test]
+    fn a_new_name_already_in_the_file_wins_over_the_old_one() {
+        let v = renamed(serde_json::json!({"updates":{"automatic":true,"check":false}}));
+        assert_eq!(v, serde_json::json!({"updates":{"check":false}}));
     }
 
     #[test]
