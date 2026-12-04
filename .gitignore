@@ -16,6 +16,8 @@ target/
 .env*
 config.toml
 config.json
+# Build settings, not user settings
+!/app/.cargo/config.toml
 crashes/
 error.txt
 *.png

@@ -1,0 +1,4 @@
+# Builds the C runtime into the exe, so it runs on PCs without the Visual C++ runtime installed.
+# Kept here rather than in a workflow, so local, CI and release builds share one cache.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

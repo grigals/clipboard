@@ -1,7 +1,8 @@
 name: Build
 on:
+  # Branches are checked through their pull request, so each change runs once.
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
 permissions:
   contents: read

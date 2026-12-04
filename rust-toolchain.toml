@@ -1,0 +1,6 @@
+# One Rust version for every machine, so CI's cache key stays the same between runs.
+# Raise it on purpose, together with the other apps.
+[toolchain]
+channel = "1.99.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
