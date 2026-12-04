@@ -188,8 +188,13 @@ pub fn launch(exe: &Path) {
 /// Deletes only files PasteHistory itself made; the folders go only when that leaves them empty.
 pub fn remove_data(dir: &Path) {
     for f in [
+        "settings.json",
+        "settings.json.tmp",
+        "state.json",
+        "state.json.tmp",
         "config.json",
         "config.json.tmp",
+        "config.old.json",
         "config.toml",
         "config.toml.tmp",
         "error.txt",

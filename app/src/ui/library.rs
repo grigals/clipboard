@@ -100,7 +100,7 @@ impl Library {
             p.text,
         );
         self.view_keys(ui, s);
-        let side_w = if s.cfg().library.narrow_side {
+        let side_w = if s.cfg().library.side_icons_only {
             t::NARROW_SIDE_WIDTH
         } else {
             t::SIDE_WIDTH
@@ -141,7 +141,7 @@ impl Library {
             self.settings = Some(Settings::default());
         }
         if side {
-            s.change_cfg(|c| c.library.narrow_side = !c.library.narrow_side);
+            s.change_cfg(|c| c.library.side_icons_only = !c.library.side_icons_only);
         }
         if rows {
             s.change_cfg(|c| c.library.compact = !c.library.compact);
@@ -172,7 +172,7 @@ impl Library {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     ui.horizontal(|ui| {
                         t::side_head(ui, s, p, "Categories");
-                        if cfg.library.narrow_side {
+                        if cfg.library.side_icons_only {
                             return;
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -215,7 +215,7 @@ impl Library {
             let resp = t::nav_tip(resp, "Settings (Ctrl+,)", None);
             if waiting {
                 ui.painter().circle_filled(
-                    if cfg.library.narrow_side {
+                    if cfg.library.side_icons_only {
                         resp.rect.right_top() + vec2(-9.0, 9.0)
                     } else {
                         pos2(resp.rect.right() - 14.0, resp.rect.center().y)
@@ -272,7 +272,7 @@ impl Library {
             }
             row.context_menu(|ui| self.category_menu(ui, s, &list, c));
         }
-        if folders.is_empty() && !s.cfg().library.narrow_side {
+        if folders.is_empty() && !s.cfg().library.side_icons_only {
             ui.horizontal(|ui| {
                 ui.add_space(10.0);
                 t::dim(ui, p, "Add folders for clips you use often");

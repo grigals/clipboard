@@ -189,10 +189,10 @@ impl Settings {
             && ui
                 .ctx()
                 .input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::F));
-        if s.cfg().library.narrow_side {
+        if s.cfg().library.side_icons_only {
             let row = t::nav(ui, p, ic::SEARCH, "Find a setting", None, false, None);
             if t::nav_tip(row, "Find a setting (Ctrl+F)", None).clicked() || find {
-                s.change_cfg(|c| c.library.narrow_side = false);
+                s.change_cfg(|c| c.library.side_icons_only = false);
                 ui.memory_mut(|m| m.request_focus(id));
             }
             return;
@@ -678,7 +678,7 @@ impl Settings {
             p,
             "Check automatically",
             "Once a day; nothing is downloaded until you choose",
-            |c| &mut c.updates.automatic,
+            |c| &mut c.updates.check,
         );
         switch(
             ui,
@@ -1098,7 +1098,7 @@ fn appearance(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
             p,
             "Icons only in the side menu",
             "More room for your clips (Ctrl+B)",
-            |c| &mut c.library.narrow_side,
+            |c| &mut c.library.side_icons_only,
         );
     });
 }
@@ -1342,10 +1342,13 @@ fn data(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
         |ui| {
             if t::button(ui, p, None, "Reset", Look::Danger).clicked() {
                 s.change_cfg(|c| {
-                    let keep = (c.updates.clone(), c.general.start_with_windows);
+                    // Usage data in state.json isn't a setting, so it stays too.
+                    let old = std::mem::take(c);
                     *c = Config::default();
-                    c.updates = keep.0;
-                    c.general.start_with_windows = keep.1;
+                    c.updates = old.updates;
+                    c.general.start_with_windows = old.general.start_with_windows;
+                    c.emoji.recent = old.emoji.recent;
+                    (c.popup.last_x, c.popup.last_y) = (old.popup.last_x, old.popup.last_y);
                 });
                 s.toast("Settings reset");
             }

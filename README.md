@@ -79,7 +79,7 @@ PasteHistory goes online only to look for updates, which you can turn off, or wh
 
 <img src="docs/appearance.png" alt="Theme, glass, tint and accent colour settings">
 
-Settings apply at once. They also live in `%APPDATA%\PasteHistory\config.json` (beside the program in the portable version), and changes saved there are picked up right away. A damaged value keeps its default and never stops the program.
+Settings apply at once. They also live in `%APPDATA%\PasteHistory\settings.json` (beside the program in the portable version), and changes saved there are picked up right away. Recent emoji, the popup's last place and the time of the last update check are kept apart in `state.json`. A damaged value keeps its default and never stops the program.
 
 ## Install
 

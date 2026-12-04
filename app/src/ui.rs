@@ -862,7 +862,7 @@ const NAV_ICON_X: f32 = 22.0;
 
 /// The button that folds the side menu, and the menu's name beside it.
 pub fn side_head(ui: &mut Ui, s: &Shared, p: &Pal, name: &str) {
-    let narrow = s.cfg().library.narrow_side;
+    let narrow = s.cfg().library.side_icons_only;
     // In line with the icons below it.
     ui.add_space(NAV_ICON_X - ICON_BUTTON / 2.0);
     let tip = if narrow {
@@ -871,7 +871,7 @@ pub fn side_head(ui: &mut Ui, s: &Shared, p: &Pal, name: &str) {
         "Collapse the menu (Ctrl+B)"
     };
     if icon_button(ui, p, ic::MENU, tip).clicked() {
-        s.change_cfg(|c| c.library.narrow_side = !narrow);
+        s.change_cfg(|c| c.library.side_icons_only = !narrow);
     }
     if !narrow {
         ui.label(egui::RichText::new(name).font(bold(p, -1.5)).color(p.faint));
@@ -1639,12 +1639,12 @@ mod tests {
         let (ctx, s, mut lib) = library();
         let menu = pos2(34.0, 64.0);
         click(&ctx, &s, &mut lib, menu);
-        assert!(s.cfg().library.narrow_side);
+        assert!(s.cfg().library.side_icons_only);
         // The icons stay where they were.
         click(&ctx, &s, &mut lib, pos2(34.0, entry(6).y));
         assert_eq!(lib.filter(), Filter::Kind(Kind::Color));
         click(&ctx, &s, &mut lib, menu);
-        assert!(!s.cfg().library.narrow_side);
+        assert!(!s.cfg().library.side_icons_only);
     }
 
     #[test]
@@ -1652,9 +1652,9 @@ mod tests {
         let (ctx, s, mut lib) = library();
         let keys = vec![ctrl(egui::Key::B), ctrl(egui::Key::M)];
         frame(&ctx, &s, &mut lib, keys.clone());
-        assert!(s.cfg().library.narrow_side && s.cfg().library.compact);
+        assert!(s.cfg().library.side_icons_only && s.cfg().library.compact);
         frame(&ctx, &s, &mut lib, keys);
-        assert!(!s.cfg().library.narrow_side && !s.cfg().library.compact);
+        assert!(!s.cfg().library.side_icons_only && !s.cfg().library.compact);
     }
 
     #[test]

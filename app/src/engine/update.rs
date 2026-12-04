@@ -216,7 +216,7 @@ pub fn watch(s: &Arc<Shared>) {
         std::thread::sleep(Duration::from_secs(20));
         while !s.quit.load(SeqCst) {
             let u = s.cfg().updates.clone();
-            if u.automatic && crate::engine::store::now() - u.last_check > 86_400 {
+            if u.check && crate::engine::store::now() - u.last_check > 86_400 {
                 check(&s, false);
             }
             std::thread::sleep(Duration::from_secs(1800));

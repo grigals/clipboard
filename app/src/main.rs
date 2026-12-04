@@ -322,7 +322,7 @@ impl App {
             let mut c = Config::default();
             c.privacy.incognito = a.incognito;
             c.library.compact = a.compact;
-            c.library.narrow_side = a.narrow;
+            c.library.side_icons_only = a.narrow;
             c.appearance.theme = if a.light {
                 ThemeMode::Light
             } else {
