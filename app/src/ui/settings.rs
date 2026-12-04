@@ -5,6 +5,7 @@ use crate::engine::config::{Config, FONT_SIZES, Glass, Place, ThemeMode};
 use crate::engine::languages;
 use crate::engine::shared::Shared;
 use crate::engine::update::{self, UpdateState};
+use crate::engine::vault::Method;
 use crate::ui::{self as t, Look, Pal, ic};
 use crate::win;
 use egui::{Align, Color32, Id, Layout, Rect, RichText, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
@@ -19,12 +20,13 @@ pub enum Page {
     Appearance,
     History,
     Privacy,
+    Lock,
     Updates,
     Data,
     About,
 }
 
-const PAGES: [(Page, char, &str, &str); 10] = [
+const PAGES: [(Page, char, &str, &str); 11] = [
     (
         Page::General,
         ic::SETTINGS,
@@ -68,6 +70,12 @@ const PAGES: [(Page, char, &str, &str); 10] = [
         "What PasteHistory should never record",
     ),
     (
+        Page::Lock,
+        ic::LOCK,
+        "Lock and encryption",
+        "Keep saved clips unreadable without you",
+    ),
+    (
         Page::Updates,
         ic::SYNC,
         "Updates",
@@ -99,6 +107,10 @@ pub struct Settings {
     search: String,
     /// What the search found the last time it was drawn.
     hits: Vec<(Page, t::Found)>,
+    /// Lock and encryption: the method chosen but not yet applied, and the new password.
+    want: Option<Method>,
+    pw1: String,
+    pw2: String,
 }
 
 impl Default for Settings {
@@ -110,6 +122,9 @@ impl Default for Settings {
             repo: None,
             search: String::new(),
             hits: vec![],
+            want: None,
+            pw1: String::new(),
+            pw2: String::new(),
         }
     }
 }
@@ -171,6 +186,7 @@ impl Settings {
             Page::Appearance => appearance(ui, s, p),
             Page::History => history(ui, s, p),
             Page::Privacy => self.privacy(ui, s, p),
+            Page::Lock => self.lock_page(ui, s, p),
             Page::Updates => self.updates(ui, s, p),
             Page::Data => data(ui, s, p),
             Page::About => about_page(ui, s, p),
@@ -497,6 +513,120 @@ impl Settings {
                     ui.label(RichText::new(what).color(p.dim));
                 });
             }
+        });
+    }
+
+    fn lock_page(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+        if s.locked() {
+            t::card(ui, p, |ui| {
+                t::dim(ui, p, "Unlock PasteHistory to change these settings");
+            });
+            return;
+        }
+        let now = s.method();
+        let mut pick = self.want.unwrap_or(now);
+        t::row(
+            ui,
+            p,
+            "Protect saved clips",
+            "Clips, pictures and the programs they came from, on disk",
+            |ui| {
+                t::segmented(
+                    ui,
+                    p,
+                    &mut pick,
+                    &[
+                        (Method::Off, "Off"),
+                        (Method::Windows, "Windows account"),
+                        (Method::Password, "Password"),
+                    ],
+                );
+            },
+        );
+        if pick != self.want.unwrap_or(now) {
+            self.pw1.clear();
+            self.pw2.clear();
+            if pick == Method::Password {
+                // Nothing changes until a password is typed.
+                self.want = Some(pick);
+            } else {
+                self.want = None;
+                apply(s, pick, None);
+            }
+        }
+        let about = match pick {
+            Method::Off => "Clips are saved as plain text, readable by anyone who gets the file",
+            Method::Windows => {
+                "Encrypted with your Windows sign-in, with no password to type. Protects the file \
+                 if it is copied or the disk is taken; anyone signed in as you can still read it"
+            }
+            Method::Password => {
+                "Encrypted with your own password. PasteHistory locks again when you choose below"
+            }
+        };
+        t::card(ui, p, |ui| {
+            t::dim(ui, p, about);
+        });
+        if pick == Method::Password {
+            self.new_password(ui, s, p, now);
+        }
+        if now == Method::Password && self.want.is_none() {
+            lock_again(ui, s, p);
+        }
+    }
+
+    /// The two password boxes, for turning the password on or changing it.
+    fn new_password(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal, now: Method) {
+        let change = now == Method::Password;
+        t::heading(
+            ui,
+            p,
+            if change {
+                "Change the password"
+            } else {
+                "Password"
+            },
+        );
+        t::card(ui, p, |ui| {
+            let w = (ui.available_width() / 2.0 - 6.0).min(260.0);
+            ui.horizontal(|ui| {
+                t::password_field(ui, p, &mut self.pw1, "New password", w, Id::unique("pw1"));
+                t::password_field(ui, p, &mut self.pw2, "Type it again", w, Id::unique("pw2"));
+            });
+            let problem = password_problem(&self.pw1, &self.pw2);
+            ui.add_space(6.0);
+            t::dim(ui, p, problem.unwrap_or("Ready"));
+            ui.label(
+                RichText::new(
+                    "If you forget it, the clips can't be recovered by anyone. You can still \
+                     start over with an empty history.",
+                )
+                .color(p.warn),
+            );
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let label = if change {
+                    "Change password"
+                } else {
+                    "Encrypt with this password"
+                };
+                let go = ui
+                    .add_enabled_ui(problem.is_none(), |ui| {
+                        t::button(ui, p, Some(ic::LOCK), label, Look::Primary)
+                    })
+                    .inner
+                    .clicked();
+                if !change && t::button(ui, p, None, "Cancel", Look::Quiet).clicked() {
+                    self.want = None;
+                    self.pw1.clear();
+                    self.pw2.clear();
+                }
+                if go && apply(s, Method::Password, Some(&self.pw1)) {
+                    self.want = None;
+                    self.pw1.clear();
+                    self.pw2.clear();
+                }
+            });
         });
     }
 
@@ -914,6 +1044,92 @@ fn language_choice(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     if combo.inner.is_none() {
         ui.data_mut(|d| d.remove::<String>(find_id));
     }
+}
+
+/// Turns encryption on, off or to another method, and says how it went.
+fn apply(s: &Arc<Shared>, m: Method, password: Option<&str>) -> bool {
+    match s.protect(m, password) {
+        Ok(()) => {
+            s.toast(match m {
+                Method::Off => "Clips are saved as plain text again",
+                Method::Windows => "Clips are now encrypted with your Windows account",
+                Method::Password => "Clips are now encrypted with your password",
+            });
+            true
+        }
+        Err(e) => {
+            s.toast(format!("Couldn't change the encryption: {e}"));
+            false
+        }
+    }
+}
+
+/// `None` when the two boxes hold a usable password.
+fn password_problem(a: &str, b: &str) -> Option<&'static str> {
+    if a.chars().count() < 8 {
+        Some("At least 8 characters. A short sentence works well")
+    } else if b.is_empty() {
+        Some("Now type it again")
+    } else if a != b {
+        Some("The two passwords differ")
+    } else {
+        None
+    }
+}
+
+/// When a password-protected history locks again.
+fn lock_again(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+    t::heading(ui, p, "Lock again");
+    t::row(
+        ui,
+        p,
+        "After this long without use",
+        "Counted from the last time you used the popup or library",
+        |ui| {
+            let mut v = s.cfg().lock.after_minutes;
+            if t::segmented(
+                ui,
+                p,
+                &mut v,
+                &[
+                    (5, "5 min"),
+                    (15, "15 min"),
+                    (60, "1 h"),
+                    (240, "4 h"),
+                    (0, "Never"),
+                ],
+            ) {
+                s.change_cfg(|c| c.lock.after_minutes = v);
+            }
+        },
+    );
+    switch(
+        ui,
+        s,
+        p,
+        "When Windows locks",
+        "Win+L, the screen saver or closing the lid",
+        |c| &mut c.lock.on_windows_lock,
+    );
+    switch(
+        ui,
+        s,
+        p,
+        "When PasteHistory restarts",
+        "Off: remembered until you sign out of Windows or restart the PC",
+        |c| &mut c.lock.on_restart,
+    );
+    t::row(
+        ui,
+        p,
+        "Lock now",
+        "Clips copied while locked are saved after you unlock",
+        |ui| {
+            if t::button(ui, p, Some(ic::LOCK), "Lock now", Look::Quiet).clicked() {
+                s.lock_now();
+            }
+        },
+    );
 }
 
 fn popup(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {

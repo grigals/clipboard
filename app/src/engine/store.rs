@@ -1,8 +1,10 @@
 //! Clips and folders, kept in a SQLite file.
 
-use crate::engine::sql::{Db, Result as R};
+use crate::engine::sql::{Db, Error, Result as R, Row, Val};
+use crate::engine::vault::{self, ClipKey, Cost, Method, PasswordLock, VaultError};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::cell::RefCell;
 use std::path::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -177,8 +179,13 @@ pub fn parse_color(t: &str) -> Option<[u8; 3]> {
     Some([p[0].parse().ok()?, p[1].parse().ok()?, p[2].parse().ok()?])
 }
 
-fn hash_of(kind: Kind, c: &Content) -> String {
+/// Tells equal clips apart. With encryption on, the clip key goes in first, so the hash
+/// says nothing about the words to someone who has only the file.
+fn hash_of(kind: Kind, c: &Content, salt: Option<&[u8]>) -> String {
     let mut h = Sha256::new();
+    if let Some(s) = salt {
+        h.update(s);
+    }
     h.update([kind.num() as u8]);
     match kind {
         Kind::Image => h.update(c.png.as_deref().unwrap_or(&[])),
@@ -204,6 +211,40 @@ struct Sample {
 
 pub struct Store {
     db: Db,
+    method: Method,
+    /// Present while unlocked; always `None` with encryption off.
+    key: Option<ClipKey>,
+    /// What was copied while locked; saved once unlocked, never written in plain text.
+    waiting: RefCell<Vec<(Content, String)>>,
+}
+
+/// A value to save: plain text, or sealed bytes when encryption is on.
+enum Cell {
+    Null,
+    Text(String),
+    Blob(Vec<u8>),
+}
+impl<'a> From<&'a Cell> for Val<'a> {
+    fn from(c: &'a Cell) -> Self {
+        match c {
+            Cell::Null => Val::Null,
+            Cell::Text(t) => Val::Text(t),
+            Cell::Blob(b) => Val::Blob(b),
+        }
+    }
+}
+
+/// The plain clip fields that are sealed with encryption on.
+struct Secret {
+    id: i64,
+    kind: Kind,
+    title: String,
+    text: String,
+    app: String,
+    html: Option<Vec<u8>>,
+    rtf: Option<Vec<u8>>,
+    png: Option<Vec<u8>>,
+    thumb: Option<Vec<u8>>,
 }
 
 impl Store {
@@ -228,9 +269,268 @@ impl Store {
                app TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, used INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 0,
                pinned INTEGER NOT NULL DEFAULT 0, folder INTEGER, hash TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0);
              CREATE INDEX IF NOT EXISTS clips_hash ON clips(hash);
-             CREATE INDEX IF NOT EXISTS clips_used ON clips(used);",
+             CREATE INDEX IF NOT EXISTS clips_used ON clips(used);
+             CREATE TABLE IF NOT EXISTS vault(id INTEGER PRIMARY KEY CHECK(id=1), method INTEGER NOT NULL,
+               windows BLOB, salt BLOB, mem INTEGER, passes INTEGER, sealed BLOB);",
         )?;
-        Ok(Store { db })
+        let method = db
+            .one("SELECT method FROM vault WHERE id=1", &[], |r| r.int(0))?
+            .map_or(Method::Off, Method::from_num);
+        let mut st = Store {
+            db,
+            method,
+            key: None,
+            waiting: RefCell::new(vec![]),
+        };
+        // The Windows account unlocks by itself: being signed in is the key.
+        if method == Method::Windows {
+            let sealed = st.vault_blob("windows")?.unwrap_or_default();
+            st.key = vault::open_with_windows(&sealed).ok();
+        }
+        Ok(st)
+    }
+
+    fn vault_blob(&self, col: &str) -> R<Option<Vec<u8>>> {
+        Ok(self
+            .db
+            .one(&format!("SELECT {col} FROM vault WHERE id=1"), &[], |r| {
+                r.blob(0)
+            })?
+            .flatten())
+    }
+
+    /// How saved clips are protected.
+    pub fn method(&self) -> Method {
+        self.method
+    }
+
+    /// Encryption is on and the clip key isn't in memory: nothing can be read or saved.
+    pub fn locked(&self) -> bool {
+        self.method != Method::Off && self.key.is_none()
+    }
+
+    /// Opens the history with the password, then saves what was copied meanwhile.
+    pub fn unlock(&mut self, password: &str) -> Result<(), VaultError> {
+        if !self.locked() {
+            return Ok(());
+        }
+        let lock = self.password_lock().map_err(|e| VaultError::System(e.0))?;
+        let lock = lock.ok_or(VaultError::WrongKey)?;
+        self.key = Some(vault::open_with_password(&lock, password)?);
+        self.save_waiting();
+        Ok(())
+    }
+
+    /// Opens the history with a key the Windows account locked earlier this session.
+    pub fn unlock_remembered(&mut self, sealed: &[u8]) -> Result<(), VaultError> {
+        if !self.locked() {
+            return Ok(());
+        }
+        self.key = Some(vault::open_with_windows(sealed)?);
+        self.save_waiting();
+        Ok(())
+    }
+
+    /// The clip key locked with the Windows account, so a restart in the same Windows
+    /// session needn't ask for the password. `None` while locked or with encryption off.
+    pub fn remember(&self) -> Option<Vec<u8>> {
+        vault::lock_with_windows(self.key.as_ref()?).ok()
+    }
+
+    /// Forgets the clip key. Only a password lock can be locked; the Windows one has no
+    /// password to unlock it again.
+    pub fn lock(&mut self) {
+        if self.method == Method::Password {
+            self.key = None;
+        }
+    }
+
+    fn save_waiting(&self) {
+        let waiting = std::mem::take(&mut *self.waiting.borrow_mut());
+        for (c, app) in waiting {
+            let _ = self.add(&c, &app);
+        }
+    }
+
+    fn password_lock(&self) -> R<Option<PasswordLock>> {
+        self.db.one(
+            "SELECT salt,mem,passes,sealed FROM vault WHERE id=1 AND method=2",
+            &[],
+            |r| PasswordLock {
+                salt: r.blob(0).unwrap_or_default(),
+                cost: Cost {
+                    mem_kib: r.int(1) as u32,
+                    passes: r.int(2) as u32,
+                },
+                sealed: r.blob(3).unwrap_or_default(),
+            },
+        )
+    }
+
+    /// Turns encryption on, changes how it is locked, or turns it off; every clip is
+    /// rewritten in one go. `password` is needed for `Method::Password`.
+    pub fn protect(&mut self, method: Method, password: Option<&str>) -> Result<(), String> {
+        self.protect_with_cost(method, password, vault::DEFAULT_COST)
+    }
+
+    fn protect_with_cost(
+        &mut self,
+        method: Method,
+        password: Option<&str>,
+        cost: Cost,
+    ) -> Result<(), String> {
+        if self.locked() {
+            return Err("Unlock PasteHistory first".into());
+        }
+        let key = match method {
+            Method::Off => None,
+            _ => Some(ClipKey::new().map_err(|e| e.to_string())?),
+        };
+        let row = match (&key, method) {
+            (None, _) => None,
+            (Some(k), Method::Windows) => Some((
+                Some(vault::lock_with_windows(k).map_err(|e| e.to_string())?),
+                None,
+            )),
+            (Some(k), _) => {
+                let pw = password
+                    .filter(|p| !p.is_empty())
+                    .ok_or("Type a password")?;
+                Some((
+                    None,
+                    Some(vault::lock_with_password(k, pw, cost).map_err(|e| e.to_string())?),
+                ))
+            }
+        };
+        let secrets = self.secrets().map_err(|e| e.0)?;
+        let old_key = std::mem::replace(&mut self.key, key);
+        let done = self.transaction(|st| {
+            for x in &secrets {
+                st.write_secret(x)?;
+            }
+            st.db.run("DELETE FROM vault", &[])?;
+            if let Some((windows, pw)) = &row {
+                let (salt, mem, passes, sealed) = match pw {
+                    Some(l) => (
+                        Some(l.salt.clone()),
+                        Some(l.cost.mem_kib as i64),
+                        Some(l.cost.passes as i64),
+                        Some(l.sealed.clone()),
+                    ),
+                    None => (None, None, None, None),
+                };
+                st.db.run(
+                    "INSERT INTO vault(id,method,windows,salt,mem,passes,sealed) VALUES(1,?1,?2,?3,?4,?5,?6)",
+                    vals![method.num(), windows, &salt, mem, passes, &sealed],
+                )?;
+            }
+            Ok(())
+        });
+        if let Err(e) = done {
+            self.key = old_key;
+            return Err(e.0);
+        }
+        self.method = method;
+        // Rewritten rows can leave their old plain bytes in free pages and the log.
+        let _ = self
+            .db
+            .batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
+        Ok(())
+    }
+
+    /// Every clip's sealed fields, read with the current key.
+    fn secrets(&self) -> R<Vec<Secret>> {
+        self.db.rows(
+            "SELECT id,kind,title,text,app,html,rtf,png,thumb FROM clips",
+            &[],
+            |r| Secret {
+                id: r.int(0),
+                kind: Kind::from_num(r.int(1)),
+                title: self.get_text(r, 2),
+                text: self.get_text(r, 3),
+                app: self.get_text(r, 4),
+                html: self.get_blob(r, 5),
+                rtf: self.get_blob(r, 6),
+                png: self.get_blob(r, 7),
+                thumb: self.get_blob(r, 8),
+            },
+        )
+    }
+
+    /// Saves the fields again with the current key, and the hash that goes with it.
+    fn write_secret(&self, x: &Secret) -> R<()> {
+        let hash = hash_of(
+            x.kind,
+            &Content {
+                text: x.text.clone(),
+                png: x.png.clone(),
+                ..Default::default()
+            },
+            self.salt(),
+        );
+        self.db.run(
+            "UPDATE clips SET title=?2,text=?3,app=?4,html=?5,rtf=?6,png=?7,thumb=?8,hash=?9 WHERE id=?1",
+            vals![
+                x.id,
+                &self.put_text(&x.title),
+                &self.put_text(&x.text),
+                &self.put_text(&x.app),
+                &self.put_blob(&x.html),
+                &self.put_blob(&x.rtf),
+                &self.put_blob(&x.png),
+                &self.put_blob(&x.thumb),
+                &hash
+            ],
+        )?;
+        Ok(())
+    }
+
+    fn salt(&self) -> Option<&[u8]> {
+        self.key.as_ref().map(ClipKey::hash_salt)
+    }
+
+    fn put_text(&self, t: &str) -> Cell {
+        match &self.key {
+            Some(k) => Cell::Blob(k.seal(t.as_bytes())),
+            None => Cell::Text(t.to_string()),
+        }
+    }
+
+    fn put_blob(&self, b: &Option<Vec<u8>>) -> Cell {
+        match (b, &self.key) {
+            (None, _) => Cell::Null,
+            (Some(b), Some(k)) => Cell::Blob(k.seal(b)),
+            (Some(b), None) => Cell::Blob(b.clone()),
+        }
+    }
+
+    /// Plain text either way; sealed text that can't be opened reads as nothing.
+    fn get_text(&self, r: &Row, i: i32) -> String {
+        match r.blob(i) {
+            Some(b) if vault::is_sealed(&b) => self
+                .key
+                .as_ref()
+                .and_then(|k| k.open(&b))
+                .map(|p| String::from_utf8_lossy(&p).into_owned())
+                .unwrap_or_default(),
+            _ => r.text(i),
+        }
+    }
+
+    fn get_blob(&self, r: &Row, i: i32) -> Option<Vec<u8>> {
+        let b = r.blob(i)?;
+        if vault::is_sealed(&b) {
+            self.key.as_ref()?.open(&b)
+        } else {
+            Some(b)
+        }
+    }
+
+    fn check_open(&self) -> R<()> {
+        if self.locked() {
+            return Err(Error("PasteHistory is locked".into()));
+        }
+        Ok(())
     }
 
     /// All or nothing.
@@ -255,7 +555,12 @@ impl Store {
     }
 
     /// Adds what was copied; the same content again only moves to the top.
+    /// While locked it is kept in memory and saved after unlocking; the id is then 0.
     pub fn add(&self, c: &Content, app: &str) -> R<i64> {
+        if self.locked() {
+            self.waiting.borrow_mut().push((c.clone(), app.to_string()));
+            return Ok(0);
+        }
         let kind = if c.png.is_some() {
             Kind::Image
         } else if !c.files.is_empty() {
@@ -269,7 +574,7 @@ impl Store {
             c.text.clone()
         };
         let c = Content { text, ..c.clone() };
-        let hash = hash_of(kind, &c);
+        let hash = hash_of(kind, &c, self.salt());
         if let Some(id) = self.db.one(
             "SELECT id FROM clips WHERE hash=?1 ORDER BY used DESC LIMIT 1",
             vals![&hash],
@@ -297,7 +602,21 @@ impl Store {
         let stamp = self.stamp()?;
         self.db.run(
             "INSERT INTO clips(kind,text,html,rtf,png,thumb,w,h,app,created,used,hash,size) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
-            vals![kind.num(), &c.text, &c.html, &c.rtf, &c.png, &thumb, w, h, app, now(), stamp, &hash, size],
+            vals![
+                kind.num(),
+                &self.put_text(&c.text),
+                &self.put_blob(&c.html),
+                &self.put_blob(&c.rtf),
+                &self.put_blob(&c.png),
+                &self.put_blob(&thumb),
+                w,
+                h,
+                &self.put_text(app),
+                now(),
+                stamp,
+                &hash,
+                size
+            ],
         )?;
         Ok(self.db.last_id())
     }
@@ -317,15 +636,16 @@ impl Store {
     }
 
     pub fn list(&self) -> R<Vec<Clip>> {
+        self.check_open()?;
         self.db.rows(
             "SELECT id,kind,title,text,app,created,used,uses,pinned,folder,w,h,size,(html IS NOT NULL OR rtf IS NOT NULL) FROM clips ORDER BY used DESC, id DESC",
             &[],
             |r| Clip {
                 id: r.int(0),
                 kind: Kind::from_num(r.int(1)),
-                title: r.text(2),
-                text: r.text(3),
-                app: r.text(4),
+                title: self.get_text(r, 2),
+                text: self.get_text(r, 3),
+                app: self.get_text(r, 4),
                 created: r.int(5),
                 used: r.int(6),
                 uses: r.int(7),
@@ -340,11 +660,12 @@ impl Store {
     }
 
     pub fn content(&self, id: i64) -> R<Option<Content>> {
+        self.check_open()?;
         self.db.one(
             "SELECT kind,text,html,rtf,png FROM clips WHERE id=?1",
             vals![id],
             |r| {
-                let text = r.text(1);
+                let text = self.get_text(r, 1);
                 let files = if Kind::from_num(r.int(0)) == Kind::Files {
                     text.lines().map(String::from).collect()
                 } else {
@@ -352,9 +673,9 @@ impl Store {
                 };
                 Content {
                     text,
-                    html: r.blob(2),
-                    rtf: r.blob(3),
-                    png: r.blob(4),
+                    html: self.get_blob(r, 2),
+                    rtf: self.get_blob(r, 3),
+                    png: self.get_blob(r, 4),
                     files,
                 }
             },
@@ -364,7 +685,7 @@ impl Store {
     pub fn thumb(&self, id: i64) -> Option<Vec<u8>> {
         self.db
             .one("SELECT thumb FROM clips WHERE id=?1", vals![id], |r| {
-                r.blob(0)
+                self.get_blob(r, 0)
             })
             .ok()
             .flatten()
@@ -374,7 +695,7 @@ impl Store {
     pub fn png(&self, id: i64) -> Option<Vec<u8>> {
         self.db
             .one("SELECT png FROM clips WHERE id=?1", vals![id], |r| {
-                r.blob(0)
+                self.get_blob(r, 0)
             })
             .ok()
             .flatten()
@@ -388,13 +709,18 @@ impl Store {
     }
 
     pub fn set_title(&self, id: i64, t: &str) -> R<()> {
+        self.check_open()?;
         self.db
-            .run("UPDATE clips SET title=?2 WHERE id=?1", vals![id, t])
+            .run(
+                "UPDATE clips SET title=?2 WHERE id=?1",
+                vals![id, &self.put_text(t)],
+            )
             .map(|_| ())
     }
 
     /// Changing the words drops the old formatting, which no longer matches.
     pub fn set_text(&self, id: i64, t: &str) -> R<()> {
+        self.check_open()?;
         let kind = detect(t);
         let hash = hash_of(
             kind,
@@ -402,11 +728,12 @@ impl Store {
                 text: t.into(),
                 ..Default::default()
             },
+            self.salt(),
         );
         self.db
             .run(
                 "UPDATE clips SET text=?2,kind=?3,hash=?4,size=?5,html=NULL,rtf=NULL WHERE id=?1",
-                vals![id, t, kind.num(), &hash, t.len() as i64],
+                vals![id, &self.put_text(t), kind.num(), &hash, t.len() as i64],
             )
             .map(|_| ())
     }
@@ -788,5 +1115,148 @@ mod tests {
                 .any(|c| c.folder == Some(f) && c.pinned)
         );
         assert!(d.import("{}").is_err());
+    }
+
+    /// A store in its own file, so the bytes on disk can be checked.
+    fn on_disk(name: &str) -> (Store, std::path::PathBuf) {
+        let dir =
+            std::env::temp_dir().join(format!("pastehistory-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("clips.db");
+        (Store::open(&path).unwrap(), path)
+    }
+
+    /// Everything SQLite has written: the file and its log.
+    fn raw(path: &Path) -> Vec<u8> {
+        let mut all = std::fs::read(path).unwrap_or_default();
+        all.extend(std::fs::read(path.with_extension("db-wal")).unwrap_or_default());
+        all
+    }
+
+    fn has(hay: &[u8], needle: &str) -> bool {
+        hay.windows(needle.len()).any(|w| w == needle.as_bytes())
+    }
+
+    fn with_password(s: &mut Store, pw: &str) {
+        s.protect_with_cost(Method::Password, Some(pw), vault::TEST_COST)
+            .unwrap();
+    }
+
+    #[test]
+    fn encrypted_clips_never_reach_the_file_in_plain_text() {
+        let (mut s, path) = on_disk("plain");
+        s.add(&text("before: hunter2-secret"), "KeePass.exe")
+            .unwrap();
+        with_password(&mut s, "pw");
+        s.add(&text("after: swordfish-secret"), "Notepad.exe")
+            .unwrap();
+        let id = s.list().unwrap()[0].id;
+        s.set_title(id, "title-secret").unwrap();
+        drop(s);
+        let bytes = raw(&path);
+        for secret in [
+            "hunter2-secret",
+            "swordfish-secret",
+            "title-secret",
+            "KeePass",
+            "Notepad",
+        ] {
+            assert!(!has(&bytes, secret), "{secret} is in the file");
+        }
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn a_password_store_opens_only_with_its_password() {
+        let (mut s, path) = on_disk("reopen");
+        let a = s.add(&text("alpha"), "app").unwrap();
+        s.set_pinned(a, true).unwrap();
+        with_password(&mut s, "right");
+        drop(s);
+
+        let mut s = Store::open(&path).unwrap();
+        assert!(s.locked());
+        assert!(s.list().is_err());
+        assert_eq!(s.unlock("wrong"), Err(VaultError::WrongKey));
+        assert!(s.locked());
+        s.unlock("right").unwrap();
+        let l = s.list().unwrap();
+        assert_eq!(
+            (l[0].text.as_str(), l[0].app.as_str(), l[0].pinned),
+            ("alpha", "app", true)
+        );
+        drop(s);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn clips_copied_while_locked_wait_for_the_unlock() {
+        let mut s = Store::memory().unwrap();
+        with_password(&mut s, "pw");
+        s.lock();
+        assert_eq!(s.add(&text("while locked"), "x").unwrap(), 0);
+        s.unlock("pw").unwrap();
+        assert_eq!(s.list().unwrap()[0].text, "while locked");
+    }
+
+    #[test]
+    fn duplicates_are_still_found_when_encrypted() {
+        let mut s = Store::memory().unwrap();
+        with_password(&mut s, "pw");
+        let a = s.add(&text("same"), "x").unwrap();
+        s.add(&text("other"), "x").unwrap();
+        assert_eq!(s.add(&text("same"), "x").unwrap(), a);
+        assert_eq!(s.list().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn turning_encryption_on_and_off_keeps_every_clip() {
+        let mut s = Store::memory().unwrap();
+        s.fill_sample();
+        let before: Vec<_> = s
+            .list()
+            .unwrap()
+            .iter()
+            .map(|c| (c.id, c.text.clone(), c.title.clone()))
+            .collect();
+        let pics: Vec<_> = before.iter().map(|c| s.png(c.0)).collect();
+        with_password(&mut s, "one");
+        with_password(&mut s, "two");
+        s.protect(Method::Windows, None).unwrap();
+        s.protect(Method::Off, None).unwrap();
+        let after: Vec<_> = s
+            .list()
+            .unwrap()
+            .iter()
+            .map(|c| (c.id, c.text.clone(), c.title.clone()))
+            .collect();
+        assert_eq!(before, after);
+        let pics_after: Vec<_> = after.iter().map(|c| s.png(c.0)).collect();
+        assert_eq!(pics, pics_after);
+        assert_eq!(s.method(), Method::Off);
+    }
+
+    #[test]
+    fn the_windows_account_unlocks_by_itself() {
+        let (mut s, path) = on_disk("windows");
+        s.add(&text("beta"), "").unwrap();
+        s.protect(Method::Windows, None).unwrap();
+        drop(s);
+        let s = Store::open(&path).unwrap();
+        assert!(!s.locked());
+        assert_eq!(s.list().unwrap()[0].text, "beta");
+        drop(s);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn a_remembered_key_unlocks_without_the_password() {
+        let mut s = Store::memory().unwrap();
+        with_password(&mut s, "pw");
+        s.add(&text("gamma"), "").unwrap();
+        let kept = s.remember().unwrap();
+        s.lock();
+        s.unlock_remembered(&kept).unwrap();
+        assert_eq!(s.list().unwrap()[0].text, "gamma");
     }
 }

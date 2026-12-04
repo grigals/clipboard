@@ -58,6 +58,7 @@ pub mod ic {
     pub const BACK: char = '\u{E72B}';
     pub const WINDOW: char = '\u{E737}';
     pub const WARN: char = '\u{E7BA}';
+    pub const LOCK: char = '\u{E72E}';
     pub const ALL: char = '\u{E71D}';
     pub const RENAME: char = '\u{E8AC}';
     pub const WAND: char = '\u{E8E9}';
@@ -1239,6 +1240,32 @@ pub fn field(
     width: f32,
     id: egui::Id,
 ) -> Response {
+    any_field(ui, p, text, hint, icon, width, id, false)
+}
+
+/// The same field with its letters hidden, for passwords.
+pub fn password_field(
+    ui: &mut Ui,
+    p: &Pal,
+    text: &mut String,
+    hint: &str,
+    width: f32,
+    id: egui::Id,
+) -> Response {
+    any_field(ui, p, text, hint, Some(ic::LOCK), width, id, true)
+}
+
+#[expect(clippy::too_many_arguments, reason = "the two public fields above")]
+fn any_field(
+    ui: &mut Ui,
+    p: &Pal,
+    text: &mut String,
+    hint: &str,
+    icon: Option<char>,
+    width: f32,
+    id: egui::Id,
+    password: bool,
+) -> Response {
     let h = 36.0;
     let (r, _) = ui.allocate_exact_size(vec2(width, h), Sense::hover());
     let focus = ui.memory(|m| m.has_focus(id));
@@ -1281,6 +1308,7 @@ pub fn field(
     child.add(
         egui::TextEdit::singleline(text)
             .id(id)
+            .password(password)
             .frame(Frame::NONE)
             .background_color(Color32::TRANSPARENT)
             .margin(Margin::ZERO)
@@ -1290,6 +1318,73 @@ pub fn field(
             .min_size(vec2(0.0, line_h))
             .desired_width(inner.width()),
     )
+}
+
+/// What the popup and the library show while an encrypted history is locked.
+pub fn lock_screen(ui: &mut Ui, s: &Shared, p: &Pal, r: Rect, password: &mut String) {
+    let id = egui::Id::unique("unlock-password");
+    let said = egui::Id::unique("unlock-problem");
+    let w = 300f32.min(r.width() - 32.0);
+    let c = r.center();
+    icon_at(ui, c - vec2(0.0, 100.0), ic::LOCK, 40.0, p.accent);
+    ui.painter().text(
+        c - vec2(0.0, 56.0),
+        Align2::CENTER_CENTER,
+        "PasteHistory is locked",
+        bold(p, 3.0),
+        p.text,
+    );
+    ui.painter().text(
+        c - vec2(0.0, 30.0),
+        Align2::CENTER_CENTER,
+        "Type your password to see your clips. Copying still works.",
+        body(p, -1.0),
+        p.dim,
+    );
+    let place = |dy: f32, h: f32| {
+        UiBuilder::new()
+            .max_rect(Rect::from_center_size(c + vec2(0.0, dy), vec2(w, h)))
+            .layout(Layout::top_down(Align::Center))
+    };
+    let field = password_field(
+        &mut ui.new_child(place(14.0, 36.0)),
+        p,
+        password,
+        "Password",
+        w,
+        id,
+    );
+    if !field.has_focus() {
+        field.request_focus();
+    }
+    let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    let press = button(
+        &mut ui.new_child(place(62.0, 34.0)),
+        p,
+        None,
+        "Unlock",
+        Look::Primary,
+    )
+    .clicked();
+    if (enter || press) && !password.is_empty() {
+        let tried = s.unlock(password);
+        password.clear();
+        ui.data_mut(|d| match tried {
+            Ok(()) => d.remove::<String>(said),
+            Err(e) => {
+                d.insert_temp(said, e);
+            }
+        });
+    }
+    if let Some(problem) = ui.data(|d| d.get_temp::<String>(said)) {
+        ui.painter().text(
+            c + vec2(0.0, 98.0),
+            Align2::CENTER_CENTER,
+            problem,
+            body(p, -1.0),
+            p.danger,
+        );
+    }
 }
 
 /// "3 min ago" for a time in seconds.

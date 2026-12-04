@@ -13,3 +13,4 @@ pub mod sql;
 pub mod store;
 pub mod textops;
 pub mod update;
+pub mod vault;
