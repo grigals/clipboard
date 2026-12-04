@@ -1203,7 +1203,7 @@ fn about_page(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     t::card(ui, p, |ui| {
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(vec2(64.0, 64.0), Sense::hover());
-            crate::ui::library::logo(ui, p, r.shrink(6.0));
+            crate::ui::library::logo(ui, r.shrink(6.0));
             ui.vertical(|ui| {
                 ui.add_space(6.0);
                 ui.label(

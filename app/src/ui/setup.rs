@@ -76,7 +76,7 @@ impl Setup {
         ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(60.0, 60.0), Sense::hover());
-                crate::ui::library::logo(ui, p, r.shrink(4.0));
+                crate::ui::library::logo(ui, r.shrink(4.0));
                 ui.add_space(6.0);
                 ui.vertical(|ui| {
                     ui.add_space(4.0);

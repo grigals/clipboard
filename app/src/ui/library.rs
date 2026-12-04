@@ -91,7 +91,7 @@ impl Library {
         let close = t::caption_buttons(ui, p, bar.shrink2(vec2(4.0, 4.0)), true);
         let mark =
             Rect::from_center_size(pos2(rect.left() + 27.0, bar.center().y), vec2(24.0, 24.0));
-        logo(ui, p, mark);
+        logo(ui, mark);
         ui.painter().text(
             pos2(rect.left() + 47.0, bar.center().y),
             Align2::LEFT_CENTER,
@@ -1066,34 +1066,41 @@ fn save_picture(s: Arc<Shared>, id: i64) {
     });
 }
 
-/// The app's mark: two stacked sheets of glass.
-pub fn logo(ui: &Ui, p: &Pal, r: Rect) {
-    let k = r.width() / 24.0;
-    let back = Rect::from_min_size(r.min + vec2(7.0, 1.0) * k, vec2(15.0, 17.0) * k);
-    let front = Rect::from_min_size(r.min + vec2(2.0, 6.0) * k, vec2(15.0, 17.0) * k);
-    let round = (4.5 * k) as u8;
-    ui.painter().rect_filled(
-        back,
-        round,
-        t::alpha(t::mix(p.accent, Color32::from_rgb(190, 90, 255), 0.6), 200),
+/// The app's mark, a clipboard; the same shapes as assets/icon.svg and icon-small.svg.
+pub fn logo(ui: &Ui, r: Rect) {
+    const BOX: f32 = 96.0;
+    const SMALL: f32 = 32.0;
+    const PURPLE: Color32 = Color32::from_rgb(0x8B, 0x5C, 0xF6);
+    let k = r.width() / BOX;
+    let small = r.width() <= SMALL;
+    // Thicker lines stay clear at small sizes.
+    let thick = if small { 1.25 } else { 1.0 };
+    let white = |w: f32| Stroke::new(w * thick * k, Color32::WHITE);
+    let place = |x: f32, y: f32, w: f32, h: f32| {
+        Rect::from_min_size(r.min + vec2(x, y) * k, vec2(w, h) * k)
+    };
+    let paint = ui.painter();
+    paint.rect_filled(r, 22.0 * k, PURPLE);
+    paint.rect_stroke(
+        place(26.0, 24.0, 44.0, 54.0),
+        7.0 * k,
+        white(6.0),
+        StrokeKind::Middle,
     );
-    ui.painter().rect(
-        front,
-        round,
-        p.accent,
-        Stroke::new(1.0, t::alpha(Color32::WHITE, 110)),
-        StrokeKind::Inside,
-    );
-    for (i, w) in [8.0, 9.0, 5.5].into_iter().enumerate() {
-        let y = front.top() + (5.0 + 3.8 * i as f32) * k;
-        ui.painter().line_segment(
-            [
-                pos2(front.left() + 3.2 * k, y),
-                pos2(front.left() + (3.2 + w) * k, y),
-            ],
-            Stroke::new(1.6 * k, p.on_accent()),
-        );
+    paint.rect_filled(place(37.0, 16.0, 22.0, 14.0), 4.0 * k, Color32::WHITE);
+    let lines: &[(f32, f32)] = if small {
+        &[(46.0, 60.0)]
+    } else {
+        &[(46.0, 60.0), (59.0, 53.0)]
+    };
+    for &(y, end) in lines {
+        let (a, b) = (r.min + vec2(36.0, y) * k, r.min + vec2(end, y) * k);
+        paint.line_segment([a, b], white(5.0));
+        for at in [a, b] {
+            paint.circle_filled(at, 2.5 * thick * k, Color32::WHITE);
+        }
     }
+    paint.circle_filled(r.min + vec2(80.0, 16.0) * k, 5.0 * k, Color32::WHITE);
 }
 
 pub fn toast(ui: &Ui, s: &Arc<Shared>, p: &Pal, rect: Rect) {
