@@ -22,7 +22,7 @@ const STATE: [&str; 4] = [
 ];
 
 const STATE_FILE: &str = "state.json";
-/// Where versions before 1.x kept their settings.
+/// Where version 0.1 kept its settings.
 const OLDER_FILE: &str = "config.json";
 /// What the older file is renamed to once its settings are in the new one.
 const RETIRED_FILE: &str = "config.old.json";
@@ -79,7 +79,7 @@ impl SettingsFile {
         Ok(renamed(v))
     }
 
-    /// Versions before 1.x used config.json, and the first beta config.toml.
+    /// Version 0.1 used config.json, and the first beta config.toml.
     fn read_older(&self) -> Result<Value, String> {
         if let Some(v) = read_json(&self.path.with_file_name(OLDER_FILE))? {
             return Ok(v);
