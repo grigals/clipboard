@@ -3,6 +3,7 @@
 pub mod categories;
 pub mod clipboard;
 pub mod config;
+pub mod emoji;
 pub mod listing;
 pub mod settings_file;
 pub mod shared;

@@ -4,6 +4,7 @@
 
 mod bench;
 mod crash;
+mod emoji_art;
 #[macro_use]
 mod engine;
 #[cfg(feature = "installer")]

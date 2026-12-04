@@ -888,6 +888,30 @@ pub fn use_clips(s: &Arc<Shared>, ids: &[i64], plain: bool, paste: bool) {
         }
     };
     let Some(content) = content else { return };
+    deliver(s, content, plain, paste, ids.to_vec());
+}
+
+/// Puts text that isn't a clip, such as an emoji, on the clipboard and, if asked, pastes it.
+/// The listener knows our own copies, so it stays out of the history.
+pub fn use_text(s: &Arc<Shared>, text: String, paste: bool) {
+    if s.demo {
+        return;
+    }
+    let content = crate::engine::store::Content {
+        text,
+        ..Default::default()
+    };
+    deliver(s, content, true, paste, vec![]);
+}
+
+/// Counts a use of each of `ids` once the clipboard has the content.
+fn deliver(
+    s: &Arc<Shared>,
+    content: crate::engine::store::Content,
+    plain: bool,
+    paste: bool,
+    ids: Vec<i64>,
+) {
     if content.png.is_none() && content.text.is_empty() && content.files.is_empty() {
         return;
     }
@@ -895,7 +919,7 @@ pub fn use_clips(s: &Arc<Shared>, ids: &[i64], plain: bool, paste: bool) {
     if paste {
         hide_popup(s, true);
     }
-    let (s, ids) = (s.clone(), ids.to_vec());
+    let s = s.clone();
     std::thread::spawn(move || {
         if !clipboard::write(h(s.hidden_hwnd.load(SeqCst)), &content, plain) {
             s.toast("Another program is using the clipboard. Try again.");
