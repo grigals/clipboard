@@ -630,7 +630,7 @@ impl Settings {
                     },
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| match &state {
-                    UpdateState::Available(r) if !update::CAN_INSTALL => {
+                    UpdateState::Available(r) if !r.can_install => {
                         if t::button(ui, p, Some(ic::OPEN), "Open", Look::Primary).clicked() {
                             win::open(&r.page);
                         }
@@ -692,7 +692,11 @@ impl Settings {
             ui,
             p,
             "GitHub address",
-            "Where releases are published, as owner/name",
+            if update::installs_from(&cfg.updates.repository, update::HOME_REPOSITORY) {
+                "Where releases are published, as owner/name"
+            } else {
+                "New versions from here are shown, not installed"
+            },
             |ui| {
                 let mut text = self
                     .repo

@@ -11,6 +11,11 @@ use std::time::Duration;
 /// Without the setup inside, a new version is only shown.
 pub const CAN_INSTALL: bool = cfg!(feature = "installer");
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The repository the release workflow built this program from; empty in local builds.
+pub const HOME_REPOSITORY: &str = match option_env!("PASTEHISTORY_REPO") {
+    Some(r) => r,
+    None => "",
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum UpdateState {
@@ -31,6 +36,14 @@ pub struct Release {
     pub url: String,
     pub size: u64,
     pub sha256: Option<String>,
+    /// False for releases from any other address: those are only shown, never run.
+    pub can_install: bool,
+}
+
+/// A checksum only proves a file matches its own release, so anyone who talks the user into
+/// another address could have their setup run. Only the program's own repository installs.
+pub fn installs_from(repo: &str, home: &str) -> bool {
+    !home.is_empty() && repo.eq_ignore_ascii_case(home)
 }
 
 /// Accepts "owner/name" and a pasted GitHub address.
@@ -132,6 +145,7 @@ pub fn newest(json: &str, current: &str, pre: bool, repo: &str) -> Result<Option
             url: url.to_string(),
             size: a["size"].as_u64().unwrap_or(0),
             sha256,
+            can_install: false,
         };
         best = Some((ver, rel));
     }
@@ -173,7 +187,13 @@ pub fn check(s: &Arc<Shared>, by_hand: bool) {
         let r = get(&format!(
             "https://api.github.com/repos/{repo}/releases?per_page=20"
         ))
-        .and_then(|j| newest(&j, VERSION, pre, &repo));
+        .and_then(|j| newest(&j, VERSION, pre, &repo))
+        .map(|found| {
+            found.map(|rel| Release {
+                can_install: CAN_INSTALL && installs_from(&repo, HOME_REPOSITORY),
+                ..rel
+            })
+        });
         s.change_cfg(|c| c.updates.last_check = crate::engine::store::now());
         match r {
             Ok(Some(rel)) => {
@@ -218,11 +238,17 @@ pub fn sha256_of(path: &Path) -> std::io::Result<String> {
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
+const NOT_HOME: &str = "Only PasteHistory's own releases install automatically. Download this one from GitHub instead.";
+
 pub fn download(s: &Arc<Shared>) {
     let rel = match &*s.update.lock() {
         UpdateState::Available(r) => r.clone(),
         _ => return,
     };
+    if !rel.can_install {
+        set(s, UpdateState::Failed(NOT_HOME.into()));
+        return;
+    }
     if rel.sha256.is_none() {
         set(s, UpdateState::Failed("This release has no checksum, so it can't be installed automatically. Download it from GitHub instead.".into()));
         return;
@@ -283,6 +309,10 @@ pub fn install(s: &Arc<Shared>) {
         UpdateState::Ready(r, p) => (r.clone(), p.clone()),
         _ => return,
     };
+    if !rel.can_install {
+        set(s, UpdateState::Failed(NOT_HOME.into()));
+        return;
+    }
     // The file may have been swapped since it was downloaded.
     if sha256_of(&path).ok() != rel.sha256 {
         set(
@@ -321,6 +351,31 @@ mod tests {
         assert_eq!(clean_repository("me/../x"), None);
         assert_eq!(clean_repository("me/a b"), None);
         assert_eq!(clean_repository(""), None);
+    }
+
+    #[test]
+    fn only_the_programs_own_repository_installs() {
+        assert!(installs_from(
+            "grigals/paste-history",
+            "grigals/paste-history"
+        ));
+        assert!(installs_from(
+            "Grigals/Paste-History",
+            "grigals/paste-history"
+        ));
+        assert!(!installs_from(
+            "someone/paste-history",
+            "grigals/paste-history"
+        ));
+        assert!(!installs_from("grigals/paste-history", ""));
+    }
+
+    #[test]
+    fn found_releases_are_not_installable_by_themselves() {
+        let u = "https://github.com/me/app/releases/download/x/setup.exe";
+        let j = format!("[{}]", release("v0.2.0", false, u));
+        let r = newest(&j, "0.1.0", false, "me/app").unwrap().unwrap();
+        assert!(!r.can_install);
     }
 
     fn release(tag: &str, pre: bool, url: &str) -> String {
