@@ -4,8 +4,9 @@ use crate::engine::config::Config;
 use crate::engine::settings_file::SettingsFile;
 use crate::engine::store::{Clip, Folder, Store};
 use crate::engine::update::UpdateState;
+use crate::engine::vault::Method;
 use parking_lot::{Mutex, RwLock};
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicIsize, AtomicU64, Ordering::SeqCst};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -46,6 +47,8 @@ pub struct Shared {
     toast: Mutex<Option<(String, Instant)>>,
     pub update: Mutex<UpdateState>,
     pub quit: AtomicBool,
+    /// When the popup or library was last used, in milliseconds; for locking when idle.
+    last_use: AtomicI64,
 }
 
 /// Clips and, in the same order, their words in lower case.
@@ -91,6 +94,7 @@ impl Shared {
             toast: Mutex::new(None),
             update: Mutex::new(UpdateState::Idle),
             quit: AtomicBool::new(false),
+            last_use: AtomicI64::new(now_ms()),
         });
         s.reload();
         s
@@ -113,6 +117,7 @@ impl Shared {
         }
         let keys = old.shortcuts != c.shortcuts;
         let keep = old.history != c.history;
+        let lock = old.lock != c.lock;
         *self.cfg.write() = Arc::new(c);
         self.cfg_rev.fetch_add(1, SeqCst);
         if save {
@@ -127,7 +132,98 @@ impl Shared {
         if keep {
             self.trim();
         }
+        if lock {
+            self.keep_key();
+        }
         self.repaint_all();
+    }
+
+    // ------------------------------------------------------------ lock and encryption
+
+    pub fn method(&self) -> Method {
+        self.store.lock().method()
+    }
+
+    pub fn locked(&self) -> bool {
+        self.store.lock().locked()
+    }
+
+    /// The popup or library was used: the idle lock starts counting again.
+    pub fn used_now(&self) {
+        self.last_use.store(now_ms(), SeqCst);
+    }
+
+    pub fn unlock(&self, password: &str) -> Result<(), String> {
+        self.store
+            .lock()
+            .unlock(password)
+            .map_err(|e| e.to_string())?;
+        self.unlocked();
+        Ok(())
+    }
+
+    /// At start: a key remembered earlier in this Windows session unlocks without asking.
+    pub fn unlock_remembered(&self) {
+        if self.demo || self.cfg().lock.on_restart || !self.locked() {
+            return;
+        }
+        let Some(sealed) = crate::win::remembered_key() else {
+            return;
+        };
+        if self.store.lock().unlock_remembered(&sealed).is_ok() {
+            self.unlocked();
+        }
+    }
+
+    fn unlocked(&self) {
+        self.used_now();
+        self.keep_key();
+        self.reload();
+    }
+
+    /// Locks a password-protected history now; the Windows lock has nothing to lock.
+    pub fn lock_now(&self) {
+        let mut st = self.store.lock();
+        if st.method() != Method::Password || st.locked() {
+            return;
+        }
+        st.lock();
+        drop(st);
+        self.reload();
+    }
+
+    /// Turns encryption on or off, or changes the password.
+    pub fn protect(&self, method: Method, password: Option<&str>) -> Result<(), String> {
+        if self.demo {
+            return Err("Not in the preview".into());
+        }
+        self.store.lock().protect(method, password)?;
+        self.used_now();
+        self.keep_key();
+        self.reload();
+        Ok(())
+    }
+
+    /// Remembers the key for this Windows session only when asked to, and forgets it otherwise.
+    fn keep_key(&self) {
+        if self.demo {
+            return;
+        }
+        let st = self.store.lock();
+        let remember = st.method() == Method::Password && !self.cfg().lock.on_restart;
+        match st.remember().filter(|_| remember) {
+            Some(sealed) => crate::win::remember_key(&sealed),
+            None => crate::win::forget_key(),
+        }
+    }
+
+    /// Locks after the chosen time without use.
+    fn check_idle(&self) {
+        let mins = self.cfg().lock.after_minutes;
+        let idle = now_ms() - self.last_use.load(SeqCst);
+        if mins > 0 && idle > mins as i64 * 60_000 {
+            self.lock_now();
+        }
     }
 
     pub fn on_change(&self, redraw: impl Fn() + Send + Sync + 'static) {
@@ -185,6 +281,7 @@ impl Shared {
             let mut seen = stamp();
             while !s.quit.load(SeqCst) {
                 std::thread::sleep(Duration::from_millis(600));
+                s.check_idle();
                 if s.cfg_dirty.load(SeqCst) {
                     s.flush_cfg();
                     seen = stamp();
@@ -294,4 +391,10 @@ impl Shared {
             None => None,
         }
     }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
 }

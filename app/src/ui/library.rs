@@ -36,6 +36,7 @@ pub struct Library {
     ask: Option<Ask>,
     undo: Option<(i64, String)>,
     to: Option<i64>,
+    password: String,
 }
 
 impl Default for Library {
@@ -52,6 +53,7 @@ impl Default for Library {
             ask: None,
             undo: None,
             to: None,
+            password: String::new(),
         }
     }
 }
@@ -115,7 +117,13 @@ impl Library {
             if !back {
                 self.settings = Some(st);
             }
+        } else if s.locked() {
+            let all = Rect::from_min_max(side.min, main.max);
+            t::lock_screen(ui, s, p, all, &mut self.password);
         } else {
+            if ui.input(|i| !i.events.is_empty()) {
+                s.used_now();
+            }
             self.side(ui, s, p, side);
             self.content(ui, s, p, main);
         }

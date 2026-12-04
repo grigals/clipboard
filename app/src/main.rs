@@ -389,6 +389,7 @@ impl App {
             }
             s.trim();
             win::start(s.clone());
+            s.unlock_remembered();
             s.watch_config();
             update::watch(&s);
             if let Some(e) = store_problem {

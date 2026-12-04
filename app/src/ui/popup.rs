@@ -24,6 +24,7 @@ pub struct Popup {
     had_focus: bool,
     scroll: bool,
     emoji: Picker,
+    password: String,
 }
 
 impl Default for Popup {
@@ -38,6 +39,7 @@ impl Default for Popup {
             had_focus: false,
             scroll: false,
             emoji: Picker::default(),
+            password: String::new(),
         }
     }
 }
@@ -71,7 +73,9 @@ impl Popup {
             self.had_focus = false;
             self.scroll = true;
             self.emoji.reset();
+            self.password.clear();
             ctx.memory_mut(|m| m.request_focus(id_q));
+            s.used_now();
         }
         if !s.demo && s.popup_open.load(SeqCst) {
             ctx.request_repaint_after_secs(0.15);
@@ -83,6 +87,17 @@ impl Popup {
                 }
                 _ => {}
             }
+        }
+        if s.locked() {
+            if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) && !s.demo {
+                win::hide_popup(s, false);
+                return;
+            }
+            t::lock_screen(ui, s, p, rect, &mut self.password);
+            return;
+        }
+        if ctx.input(|i| !i.events.is_empty()) {
+            s.used_now();
         }
         let folders = s.folders();
         let filters: Vec<(Filter, String, Option<Color32>)> = cat::shown(&cfg.categories, &folders)

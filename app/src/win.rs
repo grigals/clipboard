@@ -318,6 +318,11 @@ unsafe extern "system" fn background_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 }
             }
             WM_SHOW => show_main(s, Goto::Library),
+            WM_WTSSESSION_CHANGE if wp as u32 == WTS_SESSION_LOCK => {
+                if s.cfg().lock.on_windows_lock {
+                    s.lock_now();
+                }
+            }
             WM_QUIT_ALL => quit(s),
             WM_TRAY => match lp as u32 {
                 WM_LBUTTONUP => show_main(s, Goto::Library),
@@ -399,6 +404,11 @@ pub fn start(s: Arc<Shared>) {
         }
         s.hidden_hwnd.store(hwnd as isize, SeqCst);
         AddClipboardFormatListener(hwnd);
+        // Tells when Windows locks, so an encrypted history can lock with it.
+        windows_sys::Win32::System::RemoteDesktop::WTSRegisterSessionNotification(
+            hwnd,
+            windows_sys::Win32::System::RemoteDesktop::NOTIFY_FOR_THIS_SESSION,
+        );
         register_keys(hwnd, &s);
         tray(hwnd, NIM_ADD);
         let mut m: MSG = std::mem::zeroed();
@@ -1045,6 +1055,56 @@ pub fn delete_value(path: &str, name: &str) {
 pub fn delete_key(path: &str) {
     // SAFETY: the string ends with NUL and outlives the call.
     unsafe { RegDeleteKeyW(HKEY_CURRENT_USER, w(path).as_ptr()) };
+}
+
+/// A volatile key: Windows forgets it at sign-out and restart, never writing it to disk.
+const SESSION: &str = "Software\\PasteHistory\\Session";
+const REMEMBERED: &str = "Key";
+
+/// Keeps the clip key (already locked with the Windows account) until this Windows
+/// session ends, so restarting PasteHistory doesn't ask for the password.
+pub fn remember_key(sealed: &[u8]) {
+    let hex: String = sealed.iter().map(|b| format!("{b:02x}")).collect();
+    // SAFETY: the strings end with NUL and outlive the calls; the key is closed again.
+    unsafe {
+        let mut key: HKEY = null_mut();
+        if RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            w(SESSION).as_ptr(),
+            0,
+            null(),
+            REG_OPTION_VOLATILE,
+            KEY_SET_VALUE,
+            null(),
+            &mut key,
+            null_mut(),
+        ) != 0
+        {
+            return;
+        }
+        let v = w(&hex);
+        RegSetValueExW(
+            key,
+            w(REMEMBERED).as_ptr(),
+            0,
+            REG_SZ,
+            v.as_ptr() as _,
+            (v.len() * 2) as u32,
+        );
+        RegCloseKey(key);
+    }
+}
+
+pub fn remembered_key() -> Option<Vec<u8>> {
+    let hex = read_string(HKEY_CURRENT_USER, SESSION, REMEMBERED)?;
+    (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok())
+        .collect()
+}
+
+pub fn forget_key() {
+    delete_value(SESSION, REMEMBERED);
 }
 
 const RUN: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";

@@ -14,6 +14,7 @@ pub struct Config {
     pub appearance: Appearance,
     pub history: History,
     pub privacy: Privacy,
+    pub lock: Lock,
     pub updates: Updates,
     pub categories: Categories,
     pub emoji: Emoji,
@@ -183,6 +184,27 @@ pub struct Privacy {
     pub excluded_apps: Vec<String>,
     pub clear_on_exit: bool,
 }
+/// When an encrypted history locks again. Whether it is encrypted, and how, is kept with the
+/// clips themselves, not here.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Lock {
+    /// Minutes without opening the popup or library; 0 means never.
+    pub after_minutes: u32,
+    pub on_windows_lock: bool,
+    /// Off: the key is remembered for this Windows session, until sign-out or restart.
+    pub on_restart: bool,
+}
+impl Default for Lock {
+    fn default() -> Self {
+        Self {
+            after_minutes: 15,
+            on_windows_lock: true,
+            on_restart: true,
+        }
+    }
+}
+
 impl Default for Privacy {
     fn default() -> Self {
         Self {
