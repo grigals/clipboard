@@ -1398,4 +1398,88 @@ fn about_page(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
         &format!("{n} clips in {} folders", s.folders().len()),
         |_| {},
     );
+    t::row(ui, p, "Licence", "MIT", |ui| {
+        if t::button(ui, p, Some(ic::OPEN), "Open", Look::Quiet).clicked() {
+            open_beside_exe(LICENCE);
+        }
+    });
+    t::row(
+        ui,
+        p,
+        "Third-party licences",
+        "The open-source parts PasteHistory is built with",
+        |ui| {
+            if t::button(ui, p, Some(ic::OPEN), "Open", Look::Quiet).clicked() {
+                open_beside_exe(THIRD_PARTY);
+            }
+        },
+    );
+    t::row(
+        ui,
+        p,
+        "Details for a report",
+        "Version and Windows build, to paste into a problem report",
+        |ui| {
+            if t::button(ui, p, None, "Copy", Look::Quiet).clicked() {
+                ui.ctx().copy_text(report_details(win::build_number()));
+                s.toast("Copied");
+            }
+        },
+    );
+    let dir = crate::crash::folder();
+    let crashes = crate::crash::count(&dir);
+    t::row(
+        ui,
+        p,
+        "Crash reports",
+        &crate::crash::summary(crashes),
+        |ui| {
+            if crashes > 0 && t::button(ui, p, Some(ic::OPEN), "Open", Look::Quiet).clicked() {
+                win::open(&dir.display().to_string());
+            }
+        },
+    );
+}
+
+/// A file shipped beside the exe, and its name in the repository.
+struct Shipped {
+    beside_exe: &'static str,
+    in_repo: &'static str,
+}
+
+const LICENCE: Shipped = Shipped {
+    beside_exe: "LICENSE.txt",
+    in_repo: "LICENSE",
+};
+const THIRD_PARTY: Shipped = Shipped {
+    beside_exe: "THIRD-PARTY-LICENSES.txt",
+    in_repo: "THIRD-PARTY-LICENSES.txt",
+};
+
+/// Installed and portable copies keep their licence files beside the exe;
+/// a build without them opens the copy on GitHub.
+fn open_beside_exe(f: Shipped) {
+    let here = std::env::current_exe()
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.join(f.beside_exe)))
+        .filter(|path| path.is_file());
+    match here {
+        Some(path) => win::open(&path.display().to_string()),
+        None => win::open(&format!(
+            "https://github.com/{}/blob/main/{}",
+            update::HOME_REPOSITORY,
+            f.in_repo
+        )),
+    }
+}
+
+fn report_details(build: u32) -> String {
+    format!(
+        "PasteHistory {}
+Windows build {build}
+{}
+",
+        update::VERSION,
+        std::env::consts::ARCH
+    )
 }

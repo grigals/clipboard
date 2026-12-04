@@ -8,8 +8,27 @@ const MAX_AGE: Duration = Duration::from_secs(30 * 86_400);
 /// A message may quote a clip, so only its start is kept.
 const MAX_MESSAGE: usize = 200;
 
-fn folder() -> PathBuf {
+pub fn folder() -> PathBuf {
     crate::engine::config::data_dir().join("crashes")
+}
+
+/// How many reports are kept now.
+pub fn count(dir: &Path) -> usize {
+    std::fs::read_dir(dir).map_or(0, |list| {
+        list.flatten()
+            .filter(|e| is_report(&e.file_name().to_string_lossy()))
+            .count()
+    })
+}
+
+/// What the About page says about the reports.
+pub fn summary(n: usize) -> String {
+    let days = MAX_AGE.as_secs() / 86_400;
+    match n {
+        0 => format!("None. They stay on this PC; at most {KEEP}, for {days} days"),
+        1 => format!("1 report. They stay on this PC; at most {KEEP}, for {days} days"),
+        n => format!("{n} reports. They stay on this PC; at most {KEEP}, for {days} days"),
+    }
 }
 
 /// Writes a report when the program fails.
@@ -100,6 +119,23 @@ mod tests {
         tidy(&d, SystemTime::now() + MAX_AGE * 2);
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn only_reports_are_counted() {
+        let d = std::env::temp_dir().join(format!("pastehistory-count-{}", std::process::id()));
+        assert_eq!(count(&d), 0);
+        write(&d, "x", SystemTime::now()).unwrap();
+        std::fs::write(d.join("mine.txt"), "x").unwrap();
+        assert_eq!(count(&d), 1);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn the_summary_says_how_many_and_how_long() {
+        assert!(summary(0).starts_with("None."));
+        assert!(summary(1).starts_with("1 report."));
+        assert!(summary(3).contains("3 reports") && summary(3).contains("30 days"));
     }
 
     #[test]
