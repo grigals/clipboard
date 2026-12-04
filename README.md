@@ -14,6 +14,12 @@ A fast, modern clipboard manager for Windows, written in Rust.
 
 <img src="docs/demo.gif" alt="Ctrl+Shift+V opens PasteHistory, typing report finds a clip, and Enter pastes it into a message">
 
+<details><summary>Dark theme</summary>
+
+<img src="docs/demo-dark.gif" alt="Ctrl+Shift+V opens PasteHistory, typing report finds a clip, and Enter pastes it into a message">
+
+</details>
+
 </div>
 
 ## What it does
@@ -30,6 +36,12 @@ A fast, modern clipboard manager for Windows, written in Rust.
 ## Paste without leaving the keyboard
 
 <img src="docs/popup.png" alt="The paste popup with search, filters, folders and a preview">
+
+<details><summary>Dark theme</summary>
+
+<img src="docs/popup-dark.png" alt="The paste popup with search, filters, folders and a preview">
+
+</details>
 
 | Keys | Action |
 | --- | --- |
@@ -50,19 +62,43 @@ While PasteHistory runs, `Ctrl+Shift+V` opens it in every program, including tho
 
 <img src="docs/library.png" alt="The library showing a copied image">
 
+<details><summary>Dark theme</summary>
+
+<img src="docs/library-dark.png" alt="The library showing a copied image">
+
+</details>
+
 Press `Ctrl+,` to open Settings. There, type in **Find a setting** (`Ctrl+F`) to search every page at once. Press `Ctrl+M` for a compact list with one line for each clip, and `Ctrl+B` to collapse the side menu to icons. Both also have buttons.
 
 <img src="docs/compact.png" alt="The library with a compact list and the side menu collapsed to icons">
 
+<details><summary>Dark theme</summary>
+
+<img src="docs/compact-dark.png" alt="The library with a compact list and the side menu collapsed to icons">
+
+</details>
+
 ## Your categories, your order
 
 <img src="docs/categories.png" alt="The Categories settings, with a switch and arrows for every category and folder">
+
+<details><summary>Dark theme</summary>
+
+<img src="docs/categories-dark.png" alt="The Categories settings, with a switch and arrows for every category and folder">
+
+</details>
 
 Drag a category or folder in the side list, or right-click it to move or hide it. Settings › Categories does the same from the keyboard. Hiding one never deletes clips; they stay under All clips. The popup follows the same order.
 
 ## Private when you need it
 
 <img src="docs/incognito.png" alt="The Incognito copying switch and its explanation">
+
+<details><summary>Dark theme</summary>
+
+<img src="docs/incognito-dark.png" alt="The Incognito copying switch and its explanation">
+
+</details>
 
 - **Incognito copying** – switch it on and nothing you copy is saved until you switch it off.
 - **Password managers** – copies they mark as private are skipped.
@@ -78,6 +114,12 @@ PasteHistory goes online only to look for updates, which you can turn off, or wh
 <img src="docs/themes.png" alt="The library in the light and dark themes">
 
 <img src="docs/appearance.png" alt="Theme, glass, tint and accent colour settings">
+
+<details><summary>Dark theme</summary>
+
+<img src="docs/appearance-dark.png" alt="Theme, glass, tint and accent colour settings">
+
+</details>
 
 Settings apply at once. They also live in `%APPDATA%\PasteHistory\settings.json` (beside the program in the portable version), and changes saved there are picked up right away. Recent emoji, the popup's last place and the time of the last update check are kept apart in `state.json`. A damaged value keeps its default and never stops the program.
 
