@@ -388,9 +388,9 @@ impl Library {
                 );
                 let compact = s.cfg().library.compact;
                 let (tip, ink) = if compact {
-                    ("Compact view is on (Ctrl+M)", p.accent)
+                    ("Compact list is on (Ctrl+M)", p.accent)
                 } else {
-                    ("Compact view (Ctrl+M)", p.dim)
+                    ("Compact list (Ctrl+M)", p.dim)
                 };
                 if t::icon_button_c(ui, p, ic::LIST, tip, ink).clicked() {
                     s.change_cfg(|c| c.library.compact = !compact);

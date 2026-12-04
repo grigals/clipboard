@@ -1674,7 +1674,7 @@ mod tests {
         assert!(matches("glass see", &["See-through", "", "Glass"]));
         assert!(matches(
             "  DARK ",
-            &["Theme", "Like Windows, Dark or Light"]
+            &["Theme", "Same as Windows, Light or Dark"]
         ));
         assert!(!matches("glass blue", &["See-through", "Glass"]));
         assert!(!matches("   ", &["Anything"]));

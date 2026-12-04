@@ -362,7 +362,7 @@ impl Settings {
             ),
             (
                 "Open the library",
-                "Shows this window",
+                "Shows the library window",
                 cfg.shortcuts.library.clone(),
             ),
             (
@@ -677,7 +677,7 @@ impl Settings {
             s,
             p,
             "Check automatically",
-            "Once a day, in the background",
+            "Once a day; nothing is downloaded until you choose",
             |c| &mut c.updates.automatic,
         );
         switch(
@@ -842,14 +842,14 @@ fn general(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
         s,
         p,
         "Start in the tray",
-        "Opens without showing this window",
+        "Opens without showing the window",
         |c| &mut c.general.start_hidden,
     );
     switch(
         ui,
         s,
         p,
-        "Keep running when this window is closed",
+        "Keep running in the tray when closed",
         "Off: the close button quits PasteHistory",
         |c| &mut c.general.close_to_tray,
     );
@@ -921,9 +921,14 @@ fn popup(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
         "The whole clip beside the list",
         |c| &mut c.popup.show_preview,
     );
-    switch(ui, s, p, "Compact rows", "More clips at a glance", |c| {
-        &mut c.popup.compact
-    });
+    switch(
+        ui,
+        s,
+        p,
+        "Compact list",
+        "More clips at a glance in the popup",
+        |c| &mut c.popup.compact,
+    );
     switch(
         ui,
         s,
@@ -1083,7 +1088,7 @@ fn appearance(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
             ui,
             s,
             p,
-            "Compact view",
+            "Compact list",
             "One line for each clip (Ctrl+M)",
             |c| &mut c.library.compact,
         );
@@ -1107,15 +1112,15 @@ fn colours(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
             p,
             &mut v,
             &[
-                (ThemeMode::System, "Like Windows"),
-                (ThemeMode::Dark, "Dark"),
+                (ThemeMode::System, "Same as Windows"),
                 (ThemeMode::Light, "Light"),
+                (ThemeMode::Dark, "Dark"),
             ],
         ) {
             s.change_cfg(|c| c.appearance.theme = v);
         }
     });
-    t::row(ui, p, "Colour", "Of what is chosen", |ui| {
+    t::row(ui, p, "Accent colour", "Of what is chosen", |ui| {
         let now = t::hex(&cfg.appearance.accent);
         let mut rgb = [now.r(), now.g(), now.b()];
         if ui
