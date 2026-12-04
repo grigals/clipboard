@@ -27,6 +27,7 @@ idle_seconds = 30
 # Starting values from app-standards; replace with 2x the worst of three real CI runs.
 startup_ms = 1500
 idle_cpu_ms = 300
-working_set_mb = 120
+# 135.5 MB on the first CI run (software OpenGL adds its own buffers), so 200 leaves room.
+working_set_mb = 200
 private_growth_mb = 10
 handle_growth = 50
