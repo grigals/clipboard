@@ -1,9 +1,11 @@
 //! The paste popup.
 
 use crate::engine::categories as cat;
+use crate::engine::emoji as em;
 use crate::engine::listing::{Filter, Listing};
 use crate::engine::shared::{Goto, Shared};
 use crate::engine::store::{Clip, Kind, parse_color};
+use crate::ui::emoji::{Pick, Picker};
 use crate::ui::{self as t, Pal, Pictures, ic};
 use crate::win;
 use egui::{
@@ -21,6 +23,7 @@ pub struct Popup {
     pics: Pictures,
     had_focus: bool,
     scroll: bool,
+    emoji: Picker,
 }
 
 impl Default for Popup {
@@ -34,6 +37,7 @@ impl Default for Popup {
             pics: Pictures::default(),
             had_focus: false,
             scroll: false,
+            emoji: Picker::default(),
         }
     }
 }
@@ -66,6 +70,7 @@ impl Popup {
             self.sel = 0;
             self.had_focus = false;
             self.scroll = true;
+            self.emoji.reset();
             ctx.memory_mut(|m| m.request_focus(id_q));
         }
         if !s.demo && s.popup_open.load(SeqCst) {
@@ -96,50 +101,60 @@ impl Popup {
             self.filter = Filter::All;
         }
 
+        // The emoji list, or a search that starts with ":" in any other list.
+        let emoji_q: Option<String> = em::colon_query(&self.q)
+            .or((self.filter == Filter::Emoji).then_some(self.q.as_str()))
+            .map(String::from);
+        let mut pick: Option<Pick> = None;
+
         // Keys first, so the search box doesn't take them.
         let mut act: Option<Act> = None;
         let mut step = 0i64;
         let (mut enter, mut quick) = (None, None);
-        ctx.input_mut(|i| {
-            if i.consume_key(Modifiers::NONE, Key::ArrowDown) {
-                step = 1;
-            }
-            if i.consume_key(Modifiers::NONE, Key::ArrowUp) {
-                step = -1;
-            }
-            if i.consume_key(Modifiers::NONE, Key::PageDown) {
-                step = 7;
-            }
-            if i.consume_key(Modifiers::NONE, Key::PageUp) {
-                step = -7;
-            }
-            // The most specific first: Shift+Enter would also match plain Enter.
-            if i.consume_key(Modifiers::CTRL, Key::Enter) {
-                enter = Some((false, false));
-            } else if i.consume_key(Modifiers::SHIFT, Key::Enter) {
-                enter = Some((true, true));
-            } else if i.consume_key(Modifiers::NONE, Key::Enter) {
-                enter = Some((false, true));
-            }
-            for (n, k) in [
-                Key::Num1,
-                Key::Num2,
-                Key::Num3,
-                Key::Num4,
-                Key::Num5,
-                Key::Num6,
-                Key::Num7,
-                Key::Num8,
-                Key::Num9,
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                if i.consume_key(Modifiers::CTRL, k) {
-                    quick = Some(n);
+        if let Some(q) = &emoji_q {
+            pick = self.emoji.keys(&ctx, q, cfg.emoji.tone, &cfg.emoji.recent);
+        } else {
+            ctx.input_mut(|i| {
+                if i.consume_key(Modifiers::NONE, Key::ArrowDown) {
+                    step = 1;
                 }
-            }
-        });
+                if i.consume_key(Modifiers::NONE, Key::ArrowUp) {
+                    step = -1;
+                }
+                if i.consume_key(Modifiers::NONE, Key::PageDown) {
+                    step = 7;
+                }
+                if i.consume_key(Modifiers::NONE, Key::PageUp) {
+                    step = -7;
+                }
+                // The most specific first: Shift+Enter would also match plain Enter.
+                if i.consume_key(Modifiers::CTRL, Key::Enter) {
+                    enter = Some((false, false));
+                } else if i.consume_key(Modifiers::SHIFT, Key::Enter) {
+                    enter = Some((true, true));
+                } else if i.consume_key(Modifiers::NONE, Key::Enter) {
+                    enter = Some((false, true));
+                }
+                for (n, k) in [
+                    Key::Num1,
+                    Key::Num2,
+                    Key::Num3,
+                    Key::Num4,
+                    Key::Num5,
+                    Key::Num6,
+                    Key::Num7,
+                    Key::Num8,
+                    Key::Num9,
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    if i.consume_key(Modifiers::CTRL, k) {
+                        quick = Some(n);
+                    }
+                }
+            });
+        }
         let (back, next) = ctx.input_mut(|i| {
             (
                 i.consume_key(Modifiers::SHIFT, Key::Tab),
@@ -152,6 +167,7 @@ impl Popup {
             self.filter = filters[if back { (at + n - 1) % n } else { (at + 1) % n }].0;
             self.sel = 0;
             self.scroll = true;
+            self.emoji.reset();
         }
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             if self.q.is_empty() {
@@ -159,6 +175,7 @@ impl Popup {
             } else {
                 self.q.clear();
                 self.sel = 0;
+                self.emoji.reset();
             }
         }
 
@@ -178,7 +195,9 @@ impl Popup {
         if let Some(c) = quick.and_then(|n| self.list.get(n)) {
             act = Some(Act::Use(c.id, false, true));
         }
-        if let Some(c) = self.list.get(self.sel) {
+        if emoji_q.is_none()
+            && let Some(c) = self.list.get(self.sel)
+        {
             let (pin, del, edit) = ctx.input_mut(|i| {
                 (
                     i.consume_key(Modifiers::CTRL, Key::P),
@@ -220,7 +239,11 @@ impl Popup {
                     ui,
                     p,
                     &mut self.q,
-                    "Search your clips",
+                    if emoji_q.is_some() {
+                        "Search emoji"
+                    } else {
+                        "Search your clips, or type : for emoji"
+                    },
                     Some(ic::SEARCH),
                     top.width() - 72.0,
                     id_q,
@@ -228,6 +251,7 @@ impl Popup {
                 if r.changed() {
                     self.sel = 0;
                     self.scroll = true;
+                    self.emoji.reset();
                 }
                 if !r.has_focus() && !ctx.memory(|m| m.focused().is_some()) {
                     r.request_focus();
@@ -260,9 +284,15 @@ impl Popup {
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
+                        // A ":" search shows the emoji list whichever list is open.
+                        let open = if emoji_q.is_some() {
+                            Filter::Emoji
+                        } else {
+                            self.filter
+                        };
                         for (f, name, dot) in &filters {
-                            let r = t::chip(ui, p, name, *dot, *f == self.filter);
-                            if *f == self.filter && (back || next) {
+                            let r = t::chip(ui, p, name, *dot, *f == open);
+                            if *f == open && (back || next) {
                                 r.scroll_to_me(None);
                             }
                             if r.clicked() {
@@ -280,182 +310,194 @@ impl Popup {
             pos2(area.right(), foot.top() - 6.0),
         );
         let show_preview = cfg.popup.show_preview && mid.width() > 520.0;
-        let split = if show_preview {
-            (mid.width() * 0.56).round()
+        if emoji_q.is_some() {
+            pick = pick.or(self.emoji.ui(ui, p, mid, show_preview, cfg.emoji.tone));
         } else {
-            mid.width()
-        };
-        let left = Rect::from_min_size(mid.min, vec2(split, mid.height()));
-        let empty = n == 0;
-        if empty {
-            let (a, b) = if !self.q.is_empty() {
-                ("Nothing found", "Try fewer words or another filter")
-            } else if self.filter == Filter::All {
-                (
-                    "Nothing copied yet",
-                    "Copy something and it will appear here",
-                )
+            let split = if show_preview {
+                (mid.width() * 0.56).round()
             } else {
-                ("Nothing here yet", "Press Tab to see the other lists")
+                mid.width()
             };
-            t::icon_at(ui, mid.center() - vec2(0.0, 42.0), ic::PASTE, 34.0, p.faint);
-            ui.painter().text(
-                mid.center(),
-                Align2::CENTER_CENTER,
-                a,
-                t::bold(p, 1.0),
-                p.text,
-            );
-            ui.painter().text(
-                mid.center() + vec2(0.0, 24.0),
-                Align2::CENTER_CENTER,
-                b,
-                t::body(p, -1.0),
-                p.faint,
-            );
-        }
-        let row_h = if cfg.popup.compact { 36.0 } else { 54.0 };
-        let mut hovered_sel = None;
-        ui.scope_builder(UiBuilder::new().max_rect(left), |ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
-            let mut sa = egui::ScrollArea::vertical()
-                .id_salt(("popup-list", self.opened))
-                .auto_shrink([false, false]);
-            if self.scroll {
-                let full = row_h + 2.0;
-                let (y, h) = (self.sel as f32 * full, left.height());
-                let cur: f32 = ctx
-                    .data(|d| d.get_temp(Id::unique("popup-off")))
-                    .unwrap_or(0.0);
-                let off = if y < cur {
-                    y
-                } else if y + full > cur + h {
-                    y + full - h
+            let left = Rect::from_min_size(mid.min, vec2(split, mid.height()));
+            let empty = n == 0;
+            if empty {
+                let (a, b) = if !self.q.is_empty() {
+                    ("Nothing found", "Try fewer words or another filter")
+                } else if self.filter == Filter::All {
+                    (
+                        "Nothing copied yet",
+                        "Copy something and it will appear here",
+                    )
                 } else {
-                    cur
+                    ("Nothing here yet", "Press Tab to see the other lists")
                 };
-                sa = sa.vertical_scroll_offset(if self.sel == 0 { 0.0 } else { off.max(0.0) });
-                self.scroll = false;
+                t::icon_at(ui, mid.center() - vec2(0.0, 42.0), ic::PASTE, 34.0, p.faint);
+                ui.painter().text(
+                    mid.center(),
+                    Align2::CENTER_CENTER,
+                    a,
+                    t::bold(p, 1.0),
+                    p.text,
+                );
+                ui.painter().text(
+                    mid.center() + vec2(0.0, 24.0),
+                    Align2::CENTER_CENTER,
+                    b,
+                    t::body(p, -1.0),
+                    p.faint,
+                );
             }
-            let out = sa.show_rows(ui, row_h, n, |ui, range| {
-                for i in range {
-                    let Some(c) = self.list.get(i) else { continue };
-                    let c = c.clone();
-                    let w = ui.available_width() - 8.0;
-                    let (r, resp) = ui.allocate_exact_size(vec2(w, row_h), Sense::click());
-                    let sel = i == self.sel;
-                    if resp.hovered() && ctx.input(|i| i.pointer.delta() != egui::Vec2::ZERO) {
-                        hovered_sel = Some(i);
-                    }
-                    if sel {
-                        ui.painter().rect(
-                            r,
-                            10.0,
-                            p.accent_soft(),
-                            Stroke::new(1.0, t::alpha(p.accent, 130)),
-                            StrokeKind::Inside,
-                        );
-                    } else if resp.hovered() {
-                        ui.painter().rect_filled(r, 10.0, p.card_hover);
-                    }
-                    let tex = if c.kind == Kind::Image {
-                        self.pics.small(&ctx, s, c.id)
+            let row_h = if cfg.popup.compact { 36.0 } else { 54.0 };
+            let mut hovered_sel = None;
+            ui.scope_builder(UiBuilder::new().max_rect(left), |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                let mut sa = egui::ScrollArea::vertical()
+                    .id_salt(("popup-list", self.opened))
+                    .auto_shrink([false, false]);
+                if self.scroll {
+                    let full = row_h + 2.0;
+                    let (y, h) = (self.sel as f32 * full, left.height());
+                    let cur: f32 = ctx
+                        .data(|d| d.get_temp(Id::unique("popup-off")))
+                        .unwrap_or(0.0);
+                    let off = if y < cur {
+                        y
+                    } else if y + full > cur + h {
+                        y + full - h
                     } else {
-                        None
+                        cur
                     };
-                    clip_row(
-                        ui,
-                        p,
-                        &c,
-                        r,
-                        tex,
-                        RowLook {
-                            compact: cfg.popup.compact,
-                            sel,
-                        },
-                        &folders,
-                    );
-                    if i < 9 {
-                        ui.painter().text(
-                            pos2(r.right() - 12.0, r.center().y),
-                            Align2::RIGHT_CENTER,
-                            i + 1,
-                            t::bold(p, -2.0),
-                            if sel { p.text } else { p.faint },
+                    sa = sa.vertical_scroll_offset(if self.sel == 0 { 0.0 } else { off.max(0.0) });
+                    self.scroll = false;
+                }
+                let out = sa.show_rows(ui, row_h, n, |ui, range| {
+                    for i in range {
+                        let Some(c) = self.list.get(i) else { continue };
+                        let c = c.clone();
+                        let w = ui.available_width() - 8.0;
+                        let (r, resp) = ui.allocate_exact_size(vec2(w, row_h), Sense::click());
+                        let sel = i == self.sel;
+                        if resp.hovered() && ctx.input(|i| i.pointer.delta() != egui::Vec2::ZERO) {
+                            hovered_sel = Some(i);
+                        }
+                        if sel {
+                            ui.painter().rect(
+                                r,
+                                10.0,
+                                p.accent_soft(),
+                                Stroke::new(1.0, t::alpha(p.accent, 130)),
+                                StrokeKind::Inside,
+                            );
+                        } else if resp.hovered() {
+                            ui.painter().rect_filled(r, 10.0, p.card_hover);
+                        }
+                        let tex = if c.kind == Kind::Image {
+                            self.pics.small(&ctx, s, c.id)
+                        } else {
+                            None
+                        };
+                        clip_row(
+                            ui,
+                            p,
+                            &c,
+                            r,
+                            tex,
+                            RowLook {
+                                compact: cfg.popup.compact,
+                                sel,
+                            },
+                            &folders,
                         );
-                    }
-                    let head = c.headline();
-                    resp.widget_info(move || {
-                        egui::WidgetInfo::selected(
-                            egui::Role::ListBoxOption,
-                            true,
-                            sel,
-                            head.clone(),
-                        )
-                    });
-                    if resp.clicked() {
-                        let plain = ctx.input(|i| i.modifiers.shift);
-                        act = Some(Act::Use(c.id, plain, true));
-                    }
-                    resp.context_menu(|ui| {
-                        ui.set_min_width(190.0);
-                        if ui.button("Paste").clicked() {
-                            act = Some(Act::Use(c.id, false, true));
+                        if i < 9 {
+                            ui.painter().text(
+                                pos2(r.right() - 12.0, r.center().y),
+                                Align2::RIGHT_CENTER,
+                                i + 1,
+                                t::bold(p, -2.0),
+                                if sel { p.text } else { p.faint },
+                            );
                         }
-                        if c.kind != Kind::Image && ui.button("Paste as plain text").clicked() {
-                            act = Some(Act::Use(c.id, true, true));
+                        let head = c.headline();
+                        resp.widget_info(move || {
+                            egui::WidgetInfo::selected(
+                                egui::Role::ListBoxOption,
+                                true,
+                                sel,
+                                head.clone(),
+                            )
+                        });
+                        if resp.clicked() {
+                            let plain = ctx.input(|i| i.modifiers.shift);
+                            act = Some(Act::Use(c.id, plain, true));
                         }
-                        if ui.button("Copy only").clicked() {
-                            act = Some(Act::Use(c.id, false, false));
-                        }
-                        ui.separator();
-                        if ui.button(if c.pinned { "Unpin" } else { "Pin" }).clicked() {
-                            act = Some(Act::Pin(c.id, !c.pinned));
-                        }
-                        ui.menu_button("Move to folder", |ui| {
-                            for f in folders.iter() {
-                                if ui.button(&f.name).clicked() {
-                                    act = Some(Act::Move(c.id, Some(f.id)));
+                        resp.context_menu(|ui| {
+                            ui.set_min_width(190.0);
+                            if ui.button("Paste").clicked() {
+                                act = Some(Act::Use(c.id, false, true));
+                            }
+                            if c.kind != Kind::Image && ui.button("Paste as plain text").clicked() {
+                                act = Some(Act::Use(c.id, true, true));
+                            }
+                            if ui.button("Copy only").clicked() {
+                                act = Some(Act::Use(c.id, false, false));
+                            }
+                            ui.separator();
+                            if ui.button(if c.pinned { "Unpin" } else { "Pin" }).clicked() {
+                                act = Some(Act::Pin(c.id, !c.pinned));
+                            }
+                            ui.menu_button("Move to folder", |ui| {
+                                for f in folders.iter() {
+                                    if ui.button(&f.name).clicked() {
+                                        act = Some(Act::Move(c.id, Some(f.id)));
+                                    }
                                 }
+                                if c.folder.is_some() && ui.button("Out of its folder").clicked() {
+                                    act = Some(Act::Move(c.id, None));
+                                }
+                                if folders.is_empty() {
+                                    ui.label("No folders yet");
+                                }
+                            });
+                            if ui.button("Edit").clicked() {
+                                act = Some(Act::Edit(c.id));
                             }
-                            if c.folder.is_some() && ui.button("Out of its folder").clicked() {
-                                act = Some(Act::Move(c.id, None));
-                            }
-                            if folders.is_empty() {
-                                ui.label("No folders yet");
+                            if ui.button("Delete").clicked() {
+                                act = Some(Act::Delete(c.id));
                             }
                         });
-                        if ui.button("Edit").clicked() {
-                            act = Some(Act::Edit(c.id));
-                        }
-                        if ui.button("Delete").clicked() {
-                            act = Some(Act::Delete(c.id));
-                        }
-                    });
-                }
+                    }
+                });
+                ctx.data_mut(|d| {
+                    d.insert_temp(Id::unique("popup-off"), out.state.clamped_offset().y)
+                });
             });
-            ctx.data_mut(|d| d.insert_temp(Id::unique("popup-off"), out.state.clamped_offset().y));
-        });
-        if let Some(i) = hovered_sel
-            && self.sel != i
-        {
-            self.sel = i;
-            ctx.request_repaint();
-        }
-        if show_preview && !empty {
-            let r = Rect::from_min_max(pos2(left.right() + 8.0, mid.top()), mid.max);
-            if let Some(c) = self.list.get(self.sel).cloned() {
-                self.preview(ui, s, p, &c, r);
+            if let Some(i) = hovered_sel
+                && self.sel != i
+            {
+                self.sel = i;
+                ctx.request_repaint();
+            }
+            if show_preview && !empty {
+                let r = Rect::from_min_max(pos2(left.right() + 8.0, mid.top()), mid.max);
+                if let Some(c) = self.list.get(self.sel).cloned() {
+                    self.preview(ui, s, p, &c, r);
+                }
             }
         }
-        footer(
-            ui,
-            p,
-            foot,
-            &cfg.shortcuts.popup,
-            n,
-            s.current_toast().map(|x| x.0),
-        );
+        let wide = foot.width() > 620.0;
+        let count = if !wide {
+            cfg.shortcuts.popup.clone()
+        } else if emoji_q.is_some() {
+            format!("{} emoji", self.emoji.len())
+        } else {
+            format!("{n} clips")
+        };
+        let keys: &[(&str, &str)] = if emoji_q.is_some() {
+            &EMOJI_KEYS
+        } else {
+            &CLIP_KEYS
+        };
+        footer(ui, p, foot, keys, count, s.current_toast().map(|x| x.0));
 
         match act {
             Some(Act::Use(id, plain, paste)) => {
@@ -479,6 +521,21 @@ impl Popup {
                 win::hide_popup(s, false);
                 win::show_main(s, Goto::Clip(id));
             }
+            None => {}
+        }
+        match pick {
+            Some(Pick::Use { text, paste }) => {
+                let paste = paste && cfg.popup.paste_on_select;
+                // Incognito keeps no trace, not even of emoji.
+                if !cfg.privacy.incognito {
+                    s.change_cfg(|c| em::remember(&mut c.emoji.recent, &text));
+                }
+                if !paste {
+                    win::hide_popup(s, true);
+                }
+                win::use_text(s, text, paste);
+            }
+            Some(Pick::Tone(tone)) => s.change_cfg(|c| c.emoji.tone = tone),
             None => {}
         }
         if s.current_toast().is_some() {
@@ -645,7 +702,30 @@ pub fn clip_row(
     );
 }
 
-fn footer(ui: &mut Ui, p: &Pal, r: Rect, keys: &str, n: usize, toast: Option<String>) {
+/// The keys the footer names, for clips and for emoji.
+const CLIP_KEYS: [(&str, &str); 5] = [
+    ("Enter", "Paste"),
+    ("Shift+Enter", "Plain"),
+    ("Ctrl+1–9", "Quick"),
+    ("Tab", "Next list"),
+    ("Ctrl+P", "Pin"),
+];
+const EMOJI_KEYS: [(&str, &str); 5] = [
+    ("Enter", "Paste"),
+    ("Ctrl+Enter", "Copy"),
+    ("Ctrl+T", "Skin tone"),
+    ("Tab", "Next list"),
+    ("Ctrl+1–9", "Quick"),
+];
+
+fn footer(
+    ui: &mut Ui,
+    p: &Pal,
+    r: Rect,
+    keys: &[(&str, &str)],
+    count: String,
+    toast: Option<String>,
+) {
     ui.painter().hline(
         egui::Rangef::new(r.left() + 1.0, r.right() - 1.0),
         r.top(),
@@ -658,16 +738,7 @@ fn footer(ui: &mut Ui, p: &Pal, r: Rect, keys: &str, n: usize, toast: Option<Str
         |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             let wide = r.width() > 620.0;
-            for (k, what) in [
-                ("Enter", "Paste"),
-                ("Shift+Enter", "Plain"),
-                ("Ctrl+1–9", "Quick"),
-                ("Tab", "Next list"),
-                ("Ctrl+P", "Pin"),
-            ]
-            .into_iter()
-            .take(if wide { 5 } else { 2 })
-            {
+            for &(k, what) in keys.iter().take(if wide { 5 } else { 2 }) {
                 t::keycaps(ui, p, k);
                 ui.label(
                     egui::RichText::new(what)
@@ -677,13 +748,7 @@ fn footer(ui: &mut Ui, p: &Pal, r: Rect, keys: &str, n: usize, toast: Option<Str
                 ui.add_space(6.0);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let s = toast.unwrap_or_else(|| {
-                    if wide {
-                        format!("{n} clips")
-                    } else {
-                        keys.to_string()
-                    }
-                });
+                let s = toast.unwrap_or(count);
                 ui.label(egui::RichText::new(s).font(t::body(p, -2.5)).color(p.faint));
             });
         },

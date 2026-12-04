@@ -232,7 +232,7 @@ impl Library {
     fn categories(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
         let clips = s.clips();
         let folders = s.folders();
-        let list = cat::shown(&s.cfg().categories, &folders);
+        let list = cat::shown_with_clips(&s.cfg().categories, &folders);
         // Hidden or deleted while it was open.
         if !list.iter().any(|c| c.filter == self.filter) {
             self.pick(Filter::All);

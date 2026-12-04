@@ -7,7 +7,10 @@ use super::store::{Folder, Kind};
 /// "All clips" always stays, so there is a way to reach every clip.
 pub const ALL: &str = "all";
 
-const BUILT_IN: [(&str, &str, Filter); 7] = [
+/// Only the popup has the emoji list; the library leaves it out.
+pub const EMOJI: &str = "emoji";
+
+const BUILT_IN: [(&str, &str, Filter); 8] = [
     (ALL, "All clips", Filter::All),
     ("pinned", "Pinned", Filter::Pinned),
     ("text", "Text", Filter::Kind(Kind::Text)),
@@ -15,6 +18,7 @@ const BUILT_IN: [(&str, &str, Filter); 7] = [
     ("images", "Images", Filter::Kind(Kind::Image)),
     ("files", "Files", Filter::Kind(Kind::Files)),
     ("colours", "Colours", Filter::Kind(Kind::Color)),
+    (EMOJI, "Emoji", Filter::Emoji),
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -59,6 +63,14 @@ pub fn arrange(c: &Categories, folders: &[Folder]) -> Vec<Category> {
             .unwrap_or(usize::MAX)
     });
     all
+}
+
+/// The shown categories that hold clips, for the library.
+pub fn shown_with_clips(c: &Categories, folders: &[Folder]) -> Vec<Category> {
+    shown(c, folders)
+        .into_iter()
+        .filter(|x| x.filter != Filter::Emoji)
+        .collect()
 }
 
 pub fn shown(c: &Categories, folders: &[Folder]) -> Vec<Category> {
@@ -137,8 +149,8 @@ mod tests {
         assert_eq!(
             keys(&all),
             [
-                "all", "pinned", "text", "links", "images", "files", "colours", "folder:1",
-                "folder:2"
+                "all", "pinned", "text", "links", "images", "files", "colours", "emoji",
+                "folder:1", "folder:2"
             ]
         );
     }
@@ -157,7 +169,7 @@ mod tests {
     #[test]
     fn hidden_ones_disappear_but_all_clips_stays() {
         let (mut c, f) = (Categories::default(), folders());
-        for k in ["colours", "files", "folder:1", ALL] {
+        for k in ["colours", "files", EMOJI, "folder:1", ALL] {
             set_hidden(&mut c, k, true);
         }
         assert_eq!(
@@ -186,6 +198,13 @@ mod tests {
     }
 
     #[test]
+    fn the_library_leaves_out_the_emoji_list() {
+        let (c, f) = (Categories::default(), folders());
+        assert!(keys(&shown(&c, &f)).contains(&EMOJI));
+        assert!(!keys(&shown_with_clips(&c, &f)).contains(&EMOJI));
+    }
+
+    #[test]
     fn a_deleted_folder_is_forgotten() {
         let (mut c, f) = (Categories::default(), folders());
         move_before(&mut c, &f, "folder:2", Some(ALL));
@@ -203,7 +222,7 @@ mod tests {
             hidden: vec!["nonsense".into()],
         };
         let all = arrange(&c, &folders());
-        assert_eq!(all.len(), 9);
+        assert_eq!(all.len(), 10);
         assert_eq!(all[0].key, "files");
     }
 }

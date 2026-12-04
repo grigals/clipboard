@@ -30,6 +30,10 @@ for p in sorted(meta["packages"], key=lambda p: (p["name"], p["version"])):
         texts.setdefault(f.read_text("utf-8", "replace").replace("\r\n", "\n").strip(), []).append(name)
     if not files:
         print("no licence file inside:", name, p["license"])
+# The emoji names and keywords built in by scripts/emoji.py.
+emoji = (ROOT / "app" / "src" / "engine" / "emoji-licence.txt").read_text("utf-8").strip()
+out.append("Unicode emoji data and CLDR annotations  (Unicode-3.0)  https://www.unicode.org/")
+texts.setdefault(emoji, []).append("Unicode emoji data")
 for text, names in texts.items():
     out += ["", "=" * 78, "Used by: " + ", ".join(dict.fromkeys(names)), "-" * 78, "", text]
 (ROOT / "THIRD-PARTY-LICENSES.txt").write_text("\n".join(out) + "\n", "utf-8", newline="\n")

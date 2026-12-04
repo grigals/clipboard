@@ -20,6 +20,7 @@ A fast, modern clipboard manager for Windows, written in Rust.
 
 - **Remembers what you copy** – text, links, images, files and colours, all searchable.
 - **Pastes from a popup** – press `Ctrl+Shift+V` anywhere, type to search, press `Enter`.
+- **Finds any emoji** – type `:` and a word, such as `:party`, or open the Emoji list, then press `Enter` to paste it.
 - **Keeps what matters** – pin clips or sort them into coloured folders.
 - **Shows only what you use** – hide categories such as Colours or Files and put the rest, folders included, in your own order.
 - **Works on text** – change case, sort lines, tidy spaces, format JSON, or join several clips.
@@ -38,6 +39,10 @@ A fast, modern clipboard manager for Windows, written in Rust.
 | `Ctrl+1` – `Ctrl+9` | Paste one of the first nine |
 | `Tab` | Next list or folder |
 | `Ctrl+P` | Pin |
+
+### Emoji
+
+Type `:` in the popup's search box, or press `Tab` until the Emoji list opens, to search every emoji by name or keyword. Arrow keys move around the grid, `Enter` pastes, `Ctrl+Enter` only copies, and `Ctrl+T` changes the skin tone. Recently used emoji come first, except in incognito.
 
 While PasteHistory runs, `Ctrl+Shift+V` opens it in every program, including those that use these keys for plain-text paste. Choose other keys in Settings › Shortcuts.
 

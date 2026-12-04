@@ -166,6 +166,7 @@ zeroize 1.9.2  (Apache-2.0 OR MIT)  https://github.com/RustCrypto/utils
 zmij 1.0.23  (MIT)  https://github.com/dtolnay/zmij
 zune-core 0.5.4  (MIT OR Apache-2.0 OR Zlib)  https://github.com/etemesi254/zune-image
 zune-jpeg 0.5.15  (MIT OR Apache-2.0 OR Zlib)  https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg
+Unicode emoji data and CLDR annotations  (Unicode-3.0)  https://www.unicode.org/
 
 ==============================================================================
 Used by: adler2 2.0.1
@@ -5692,7 +5693,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Used by: unicode-properties 0.1.5
+Used by: unicode-properties 0.1.5, Unicode emoji data
 ------------------------------------------------------------------------------
 
 UNICODE LICENSE V3

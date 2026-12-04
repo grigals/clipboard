@@ -1,5 +1,6 @@
 //! Colours, fonts, glass and the small controls every window uses.
 
+pub mod emoji;
 pub mod library;
 pub mod popup;
 pub mod settings;
@@ -67,6 +68,7 @@ pub mod ic {
     pub const MENU: char = '\u{E700}';
     pub const LIST: char = '\u{E8FD}';
     pub const DOC: char = '\u{E8E5}';
+    pub const EMOJI: char = '\u{E76E}';
 }
 
 pub const COLORS: [(&str, &str); 8] = [
@@ -99,6 +101,7 @@ pub fn category_icon(f: Filter) -> char {
         Filter::Pinned => ic::PIN,
         Filter::Kind(k) => kind_icon(k),
         Filter::Folder(_) => ic::FOLDER,
+        Filter::Emoji => ic::EMOJI,
     }
 }
 
@@ -1578,7 +1581,7 @@ mod tests {
     }
 
     fn keys(s: &Shared) -> Vec<String> {
-        crate::engine::categories::shown(&s.cfg().categories, &s.folders())
+        crate::engine::categories::shown_with_clips(&s.cfg().categories, &s.folders())
             .into_iter()
             .map(|c| c.key)
             .collect()

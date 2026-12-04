@@ -16,6 +16,7 @@ pub struct Config {
     pub privacy: Privacy,
     pub updates: Updates,
     pub categories: Categories,
+    pub emoji: Emoji,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -229,6 +230,16 @@ pub struct Categories {
     pub hidden: Vec<String>,
 }
 
+/// The popup's emoji list.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Emoji {
+    /// Most recent first, as pasted (with its skin tone).
+    pub recent: Vec<String>,
+    /// 0 is none, 1–5 lightest to darkest.
+    pub tone: u8,
+}
+
 /// The text sizes to choose from.
 pub const FONT_SIZES: std::ops::RangeInclusive<f32> = 11.0..=20.0;
 
@@ -257,6 +268,8 @@ impl Config {
             .clamp(*FONT_SIZES.start(), *FONT_SIZES.end());
         self.history.max_items = self.history.max_items.clamp(20, 20000);
         self.history.max_image_mb = self.history.max_image_mb.clamp(1, 200);
+        self.emoji.tone = self.emoji.tone.min(5);
+        self.emoji.recent.truncate(super::emoji::RECENT_MAX);
         self
     }
 }

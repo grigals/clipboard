@@ -12,6 +12,8 @@ pub enum Filter {
     Pinned,
     Kind(Kind),
     Folder(i64),
+    /// The popup's emoji list, which holds no clips.
+    Emoji,
 }
 
 impl Filter {
@@ -21,6 +23,7 @@ impl Filter {
             Filter::Pinned => c.pinned,
             Filter::Kind(k) => c.kind == k,
             Filter::Folder(f) => c.folder == Some(f),
+            Filter::Emoji => false,
         }
     }
 }
