@@ -43,6 +43,7 @@ pub mod ic {
     pub const MAX: char = '\u{E922}';
     pub const RESTORE: char = '\u{E923}';
     pub const ADD: char = '\u{E710}';
+    pub const REMOVE: char = '\u{E738}';
     pub const CHECK: char = '\u{E73E}';
     pub const BRUSH: char = '\u{E771}';
     /// A hat and glasses. The icon font has none, so `icon_at` draws it.
@@ -1002,29 +1003,84 @@ pub fn card<R>(ui: &mut Ui, p: &Pal, add: impl FnOnce(&mut Ui) -> R) -> R {
 
 /// A settings row: words on the left, the control on the right.
 pub fn row(ui: &mut Ui, p: &Pal, title: &str, about: &str, add: impl FnOnce(&mut Ui)) {
+    if ui.stack().info.tags.contains(GROUP) {
+        if ui.min_rect().height() > 0.0 {
+            line_between(ui, p);
+        }
+        row_words(ui, p, title, about, add);
+    } else {
+        card(ui, p, |ui| row_words(ui, p, title, about, add));
+    }
+}
+
+/// Marks a card whose rows share it.
+const GROUP: &str = "settings-group";
+
+/// Settings rows that belong together: one card, with a line between the rows.
+pub fn group(ui: &mut Ui, p: &Pal, title: &str, add: impl FnOnce(&mut Ui)) {
+    if !title.is_empty() {
+        heading(ui, p, title);
+    }
     card(ui, p, |ui| {
-        ui.horizontal(|ui| {
-            let full = ui.available_width();
-            ui.allocate_ui_with_layout(
-                vec2((full * 0.5).max(180.0), 38.0),
-                Layout::top_down(Align::Min),
-                |ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    if about.is_empty() {
-                        ui.add_space(8.0);
-                    }
-                    ui.label(egui::RichText::new(title).font(body(p, 0.0)).color(p.text));
-                    if !about.is_empty() {
-                        ui.label(
-                            egui::RichText::new(about)
-                                .font(body(p, -2.0))
-                                .color(p.faint),
-                        );
-                    }
-                },
-            );
-            ui.with_layout(Layout::right_to_left(Align::Center), add);
+        let tag = egui::UiStackInfo::default().with_tag(GROUP);
+        ui.scope_builder(UiBuilder::new().ui_stack_info(tag), add);
+    });
+}
+
+fn line_between(ui: &mut Ui, p: &Pal) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    ui.painter()
+        .hline(r.x_range(), r.center().y, Stroke::new(1.0, p.line));
+}
+
+/// A whole number between a smaller and a larger button. `true` when it was changed.
+pub fn stepper(
+    ui: &mut Ui,
+    p: &Pal,
+    v: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+    name: &str,
+) -> bool {
+    let mut to = *v;
+    // Right to left, as in every settings row.
+    for (ch, what, by) in [(ic::ADD, "Larger", 1.0), (ic::REMOVE, "Smaller", -1.0)] {
+        let next = (v.round() + by).clamp(*range.start(), *range.end());
+        ui.add_enabled_ui(next != *v, |ui| {
+            if icon_button(ui, p, ch, &format!("{what} {name}")).clicked() {
+                to = next;
+            }
         });
+        if by > 0.0 {
+            keycap(ui, p, &v.to_string());
+        }
+    }
+    let changed = to != *v;
+    *v = to;
+    changed
+}
+
+fn row_words(ui: &mut Ui, p: &Pal, title: &str, about: &str, add: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        let full = ui.available_width();
+        ui.allocate_ui_with_layout(
+            vec2((full * 0.5).max(180.0), 38.0),
+            Layout::top_down(Align::Min),
+            |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                if about.is_empty() {
+                    ui.add_space(8.0);
+                }
+                ui.label(egui::RichText::new(title).font(body(p, 0.0)).color(p.text));
+                if !about.is_empty() {
+                    ui.label(
+                        egui::RichText::new(about)
+                            .font(body(p, -2.0))
+                            .color(p.faint),
+                    );
+                }
+            },
+        );
+        ui.with_layout(Layout::right_to_left(Align::Center), add);
     });
 }
 
@@ -1463,6 +1519,30 @@ mod tests {
         assert!(s.cfg().library.narrow_side && s.cfg().library.compact);
         frame(&ctx, &s, &mut lib, keys);
         assert!(!s.cfg().library.narrow_side && !s.cfg().library.compact);
+    }
+
+    fn height(add: impl Fn(&mut Ui, &Pal)) -> f32 {
+        let ctx = egui::Context::default();
+        fonts(&ctx);
+        let p = Pal::new(&Config::default(), true, true);
+        let mut h = 0.0;
+        let mut out = ctx.run_ui(RawInput::default(), |ui| {
+            h = ui.scope(|ui| add(ui, &p)).response.rect.height();
+        });
+        out.textures_delta.clear();
+        h
+    }
+
+    #[test]
+    fn rows_in_a_group_share_one_card() {
+        let rows = |ui: &mut Ui, p: &Pal| {
+            for name in ["One", "Two", "Three"] {
+                row(ui, p, name, "", |_| {});
+            }
+        };
+        let apart = height(rows);
+        let together = height(|ui, p| group(ui, p, "", |ui| rows(ui, p)));
+        assert!(together < apart, "{together} is not below {apart}");
     }
 
     #[test]

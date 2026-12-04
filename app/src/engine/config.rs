@@ -229,6 +229,9 @@ pub struct Categories {
     pub hidden: Vec<String>,
 }
 
+/// The text sizes to choose from.
+pub const FONT_SIZES: std::ops::RangeInclusive<f32> = 11.0..=20.0;
+
 pub fn data_dir() -> PathBuf {
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
@@ -248,7 +251,10 @@ impl Config {
         self.popup.width = self.popup.width.clamp(360, 1400);
         self.popup.height = self.popup.height.clamp(320, 1200);
         self.appearance.tint = self.appearance.tint.min(100);
-        self.appearance.font_size = self.appearance.font_size.clamp(11.0, 20.0);
+        self.appearance.font_size = self
+            .appearance
+            .font_size
+            .clamp(*FONT_SIZES.start(), *FONT_SIZES.end());
         self.history.max_items = self.history.max_items.clamp(20, 20000);
         self.history.max_image_mb = self.history.max_image_mb.clamp(1, 200);
         self

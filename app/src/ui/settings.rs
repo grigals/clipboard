@@ -1,7 +1,7 @@
 //! The configurator.
 
 use crate::engine::categories as cat;
-use crate::engine::config::{Config, Glass, Place, ThemeMode};
+use crate::engine::config::{Config, FONT_SIZES, Glass, Place, ThemeMode};
 use crate::engine::shared::Shared;
 use crate::engine::update::{self, UpdateState};
 use crate::ui::{self as t, Look, Pal, ic};
@@ -52,7 +52,7 @@ const PAGES: [(Page, char, &str, &str); 10] = [
         Page::Appearance,
         ic::BRUSH,
         "Appearance",
-        "Glass, colours and text size",
+        "Colours, glass and size",
     ),
     (
         Page::History,
@@ -927,23 +927,30 @@ fn category_row(ui: &mut Ui, p: &Pal, c: &cat::Category, up: bool, down: bool) -
 }
 
 fn appearance(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+    t::group(ui, p, "", |ui| colours(ui, s, p));
+    t::group(ui, p, "Glass", |ui| glass(ui, s, p));
+    t::group(ui, p, "Main window", |ui| {
+        switch(
+            ui,
+            s,
+            p,
+            "Compact view",
+            "One line for each clip (Ctrl+M)",
+            |c| &mut c.library.compact,
+        );
+        switch(
+            ui,
+            s,
+            p,
+            "Icons only in the side menu",
+            "More room for your clips (Ctrl+B)",
+            |c| &mut c.library.narrow_side,
+        );
+    });
+}
+
+fn colours(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     let cfg = s.cfg();
-    switch(
-        ui,
-        s,
-        p,
-        "Compact view",
-        "One line for each clip in the main window (Ctrl+M)",
-        |c| &mut c.library.compact,
-    );
-    switch(
-        ui,
-        s,
-        p,
-        "Icons only in the side menu",
-        "More room for your clips (Ctrl+B)",
-        |c| &mut c.library.narrow_side,
-    );
     t::row(ui, p, "Theme", "", |ui| {
         let mut v = cfg.appearance.theme;
         if t::segmented(
@@ -959,70 +966,69 @@ fn appearance(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
             s.change_cfg(|c| c.appearance.theme = v);
         }
     });
-    let about = if s.demo || win::can_glass() {
-        "Acrylic blurs what is behind, Mica takes the wallpaper's colours"
-    } else {
-        "Glass needs Windows 11 (22H2 or newer)"
-    };
-    t::row(ui, p, "Glass", about, |ui| {
-        let mut v = cfg.appearance.glass;
-        if t::segmented(
-            ui,
-            p,
-            &mut v,
-            &[
-                (Glass::Acrylic, "Acrylic"),
-                (Glass::Mica, "Mica"),
-                (Glass::Tabbed, "Deep Mica"),
-                (Glass::Off, "Off"),
-            ],
-        ) {
-            s.change_cfg(|c| c.appearance.glass = v);
-        }
-    });
-    slider(
-        ui,
-        s,
-        p,
-        ("Tint", "0 is the clearest glass, 100 nearly solid"),
-        scale(0..=100, " %"),
-        |c| &mut c.appearance.tint,
-    );
-    t::row(ui, p, "Accent colour", "", |ui| {
+    t::row(ui, p, "Colour", "Of what is chosen", |ui| {
         let now = t::hex(&cfg.appearance.accent);
         let mut rgb = [now.r(), now.g(), now.b()];
-        if ui.color_edit_button_srgb(&mut rgb).changed() {
+        if ui
+            .color_edit_button_srgb(&mut rgb)
+            .on_hover_text("Any other colour")
+            .changed()
+        {
             s.change_cfg(|c| {
                 c.appearance.accent = format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2])
             });
         }
         ui.spacing_mut().item_spacing.x = 4.0;
         for (c, name) in t::COLORS.iter().rev() {
-            if t::swatch(
-                ui,
-                p,
-                c,
-                name,
-                cfg.appearance.accent.eq_ignore_ascii_case(c),
-            )
-            .clicked()
-            {
+            let chosen = cfg.appearance.accent.eq_ignore_ascii_case(c);
+            if t::swatch(ui, p, c, name, chosen).clicked() {
                 s.change_cfg(|x| x.appearance.accent = c.to_string());
             }
         }
     });
-    t::row(ui, p, "Text size", "", |ui| {
+    t::row(ui, p, "Text size", "In every window", |ui| {
         let mut v = cfg.appearance.font_size;
-        if ui
-            .add(
-                egui::Slider::new(&mut v, 11.0..=20.0)
-                    .step_by(0.5)
-                    .max_decimals(1)
-                    .suffix(" px"),
-            )
-            .changed()
-        {
+        if t::stepper(ui, p, &mut v, FONT_SIZES, "text") {
             s.change_cfg(|c| c.appearance.font_size = v);
+        }
+    });
+}
+
+fn glass(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+    let cfg = s.cfg();
+    let about = if s.demo || win::can_glass() {
+        "Acrylic blurs what is behind, Mica takes the wallpaper's colours"
+    } else {
+        "Glass needs Windows 11 (22H2 or newer)"
+    };
+    t::row(ui, p, "Kind", about, |ui| {
+        let mut v = cfg.appearance.glass;
+        if t::segmented(
+            ui,
+            p,
+            &mut v,
+            &[
+                (Glass::Off, "Off"),
+                (Glass::Acrylic, "Acrylic"),
+                (Glass::Mica, "Mica"),
+                (Glass::Tabbed, "Deep Mica"),
+            ],
+        ) {
+            s.change_cfg(|c| c.appearance.glass = v);
+        }
+    });
+    let off = cfg.appearance.glass == Glass::Off;
+    let about = if off {
+        "Choose a kind of glass first"
+    } else {
+        "0 % is nearly solid, 100 % the clearest"
+    };
+    t::row(ui, p, "See-through", about, |ui| {
+        // Saved as the tint over the glass, which is its opposite.
+        let mut v = 100 - cfg.appearance.tint;
+        let slider = egui::Slider::new(&mut v, 0..=100).suffix(" %");
+        if ui.add_enabled(!off, slider).changed() {
+            s.change_cfg(|c| c.appearance.tint = 100 - v);
         }
     });
 }
