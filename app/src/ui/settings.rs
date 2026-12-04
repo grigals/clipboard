@@ -1446,26 +1446,32 @@ fn about_page(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
 
 /// A file shipped beside the exe, and its name in the repository.
 struct Shipped {
-    beside_exe: &'static str,
+    /// The setup names it LICENSE.txt; the portable zip keeps the repository's name.
+    beside_exe: &'static [&'static str],
     in_repo: &'static str,
 }
 
 const LICENCE: Shipped = Shipped {
-    beside_exe: "LICENSE.txt",
+    beside_exe: &["LICENSE.txt", "LICENSE"],
     in_repo: "LICENSE",
 };
 const THIRD_PARTY: Shipped = Shipped {
-    beside_exe: "THIRD-PARTY-LICENSES.txt",
+    beside_exe: &["THIRD-PARTY-LICENSES.txt"],
     in_repo: "THIRD-PARTY-LICENSES.txt",
 };
 
 /// Installed and portable copies keep their licence files beside the exe;
 /// a build without them opens the copy on GitHub.
 fn open_beside_exe(f: Shipped) {
-    let here = std::env::current_exe()
+    let dir = std::env::current_exe()
         .ok()
-        .and_then(|exe| Some(exe.parent()?.join(f.beside_exe)))
-        .filter(|path| path.is_file());
+        .and_then(|exe| Some(exe.parent()?.to_path_buf()));
+    let here = dir.and_then(|d| {
+        f.beside_exe
+            .iter()
+            .map(|name| d.join(name))
+            .find(|path| path.is_file())
+    });
     match here {
         Some(path) => win::open(&path.display().to_string()),
         None => win::open(&format!(
