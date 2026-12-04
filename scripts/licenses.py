@@ -34,6 +34,10 @@ for p in sorted(meta["packages"], key=lambda p: (p["name"], p["version"])):
 emoji = (ROOT / "app" / "src" / "engine" / "emoji-licence.txt").read_text("utf-8").strip()
 out.append("Unicode emoji data and CLDR annotations  (Unicode-3.0)  https://www.unicode.org/")
 texts.setdefault(emoji, []).append("Unicode emoji data")
+# The flag pictures, from the country-flag-emoji-polyfill package (Twemoji art).
+flags = (ROOT / "app" / "assets" / "flags-licence.txt").read_text("utf-8").replace("\r\n", "\n").strip()
+out.append("Twemoji Country Flags 0.1.10  (MIT AND CC-BY-4.0)  https://github.com/talkjs/country-flag-emoji-polyfill")
+texts.setdefault(flags, []).append("Twemoji Country Flags")
 for text, names in texts.items():
     out += ["", "=" * 78, "Used by: " + ", ".join(dict.fromkeys(names)), "-" * 78, "", text]
 (ROOT / "THIRD-PARTY-LICENSES.txt").write_text("\n".join(out) + "\n", "utf-8", newline="\n")
