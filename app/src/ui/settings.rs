@@ -26,6 +26,8 @@ pub enum Page {
     About,
 }
 
+/// The order all grigals apps share: General, Appearance, the app's own pages, Shortcuts,
+/// Backup and files, Updates, About.
 const PAGES: [(Page, char, &str, &str); 11] = [
     (
         Page::General,
@@ -34,10 +36,10 @@ const PAGES: [(Page, char, &str, &str); 11] = [
         "How PasteHistory starts and behaves",
     ),
     (
-        Page::Shortcuts,
-        ic::KEYBOARD,
-        "Shortcuts",
-        "Keys that work in every program",
+        Page::Appearance,
+        ic::BRUSH,
+        "Appearance",
+        "Colours, glass and size",
     ),
     (
         Page::Popup,
@@ -50,12 +52,6 @@ const PAGES: [(Page, char, &str, &str); 11] = [
         ic::ALL,
         "Categories",
         "The lists beside your clips: show, hide and arrange them",
-    ),
-    (
-        Page::Appearance,
-        ic::BRUSH,
-        "Appearance",
-        "Colours, glass and size",
     ),
     (
         Page::History,
@@ -76,16 +72,22 @@ const PAGES: [(Page, char, &str, &str); 11] = [
         "Keep saved clips unreadable without you",
     ),
     (
-        Page::Updates,
-        ic::SYNC,
-        "Updates",
-        "New versions from GitHub",
+        Page::Shortcuts,
+        ic::KEYBOARD,
+        "Shortcuts",
+        "Keys that work in every program",
     ),
     (
         Page::Data,
         ic::DATA,
         "Backup and files",
         "Your clips, your settings file",
+    ),
+    (
+        Page::Updates,
+        ic::SYNC,
+        "Updates",
+        "New versions from GitHub",
     ),
     (Page::About, ic::INFO, "About", ""),
 ];
@@ -1727,4 +1729,28 @@ Windows build {build}
         update::VERSION,
         std::env::consts::ARCH
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pages_come_in_the_shared_order() {
+        let names: Vec<&str> = PAGES.iter().map(|p| p.2).collect();
+        let at = |name| names.iter().position(|n| *n == name).unwrap_or(usize::MAX);
+        let shared = [
+            "General",
+            "Appearance",
+            "Shortcuts",
+            "Backup and files",
+            "Updates",
+            "About",
+        ];
+        assert!(shared.windows(2).all(|w| at(w[0]) < at(w[1])), "{names:?}");
+        assert_eq!(
+            (at("General"), at("Appearance"), at("About")),
+            (0, 1, names.len() - 1)
+        );
+    }
 }
