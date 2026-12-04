@@ -54,9 +54,13 @@ panic = "abort"
 opt-level = 1
 debug-assertions = true
 overflow-checks = true
+# File and line numbers in backtraces, without full debugger data: a much smaller target/debug.
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 2
+# Nobody steps through the libraries; leaving their debug data out saves gigabytes and link time.
+debug = false
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "warn"
