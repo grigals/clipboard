@@ -1,7 +1,8 @@
 //! Colour emoji pictures, drawn with Windows' own emoji font on a thread of their own.
 //!
 //! egui's fonts only have black-and-white emoji, so DirectWrite draws each one once into a
-//! picture that the popup keeps.
+//! picture that the popup keeps. Windows' emoji font has no country flags (it shows two
+//! letters instead), so flags come from a small flag font built into the program.
 
 use egui::ColorImage;
 use parking_lot::Mutex;
@@ -19,7 +20,7 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
     DWRITE_FONT_WEIGHT_NORMAL, DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
     DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory,
-    IDWriteFactory,
+    IDWriteFactory5, IDWriteFontCollection, IDWriteFontSetBuilder1,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Imaging::{
@@ -29,12 +30,14 @@ use windows::Win32::Graphics::Imaging::{
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
 };
-use windows::core::w;
+use windows::core::{Interface, w};
 
 /// The emoji's size within its square picture: the font's lines are taller than its emoji.
 const FONT_SHARE: f32 = 0.78;
 /// Bigger pictures than this are never asked for.
 const MAX_PX: u32 = 512;
+/// Country and region flags in colour (Twemoji art, see THIRD-PARTY-LICENSES.txt).
+const FLAG_FONT: &[u8] = include_bytes!("../assets/flags.ttf");
 
 /// One emoji at one size in pixels.
 pub type Key = (String, u32);
@@ -82,7 +85,9 @@ fn work(todo: Receiver<Key>, done: Arc<Mutex<Vec<Drawn>>>, ctx: egui::Context) {
 struct Painter {
     wic: IWICImagingFactory,
     d2d: ID2D1Factory,
-    dw: IDWriteFactory,
+    dw: IDWriteFactory5,
+    /// `None` on Windows older than 10 version 1703; flags then stay two letters.
+    flags: Option<IDWriteFontCollection>,
 }
 
 impl Painter {
@@ -90,10 +95,12 @@ impl Painter {
         // SAFETY: COM is started once on this thread, which owns every object made here.
         unsafe {
             CoInitializeEx(None, COINIT_MULTITHREADED).ok().ok()?;
+            let dw: IDWriteFactory5 = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok()?;
             Some(Painter {
                 wic: CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?,
                 d2d: D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).ok()?,
-                dw: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok()?,
+                flags: flag_fonts(&dw),
+                dw,
             })
         }
     }
@@ -121,11 +128,15 @@ impl Painter {
             };
             let target = self.d2d.CreateWicBitmapRenderTarget(&bitmap, &props).ok()?;
             target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            let (family, fonts) = match &self.flags {
+                Some(c) if is_flag(text) => (w!("Twemoji Mozilla"), Some(c)),
+                _ => (w!("Segoe UI Emoji"), None),
+            };
             let format = self
                 .dw
                 .CreateTextFormat(
-                    w!("Segoe UI Emoji"),
-                    None,
+                    family,
+                    fonts,
                     DWRITE_FONT_WEIGHT_NORMAL,
                     DWRITE_FONT_STYLE_NORMAL,
                     DWRITE_FONT_STRETCH_NORMAL,
@@ -170,6 +181,37 @@ impl Painter {
     }
 }
 
+/// The built-in flag font as a font collection DirectWrite can draw with.
+///
+/// SAFETY: `dw` is a live factory; the font bytes are `'static`, so the in-memory reference
+/// never outlives them.
+unsafe fn flag_fonts(dw: &IDWriteFactory5) -> Option<IDWriteFontCollection> {
+    // SAFETY: see above; every object made here is owned by the drawing thread.
+    unsafe {
+        let loader = dw.CreateInMemoryFontFileLoader().ok()?;
+        dw.RegisterFontFileLoader(&loader).ok()?;
+        let file = loader
+            .CreateInMemoryFontFileReference(
+                dw,
+                FLAG_FONT.as_ptr().cast(),
+                u32::try_from(FLAG_FONT.len()).ok()?,
+                None,
+            )
+            .ok()?;
+        let builder: IDWriteFontSetBuilder1 = dw.CreateFontSetBuilder().ok()?;
+        builder.AddFontFile(&file).ok()?;
+        let set = builder.CreateFontSet().ok()?;
+        dw.CreateFontCollectionFromFontSet(&set).ok()?.cast().ok()
+    }
+}
+
+/// Country flags are two regional letters, which Windows' own font draws as letters.
+/// England, Scotland and Wales (a black flag with tag letters) are left to Windows: DirectWrite
+/// doesn't join their tags into one picture with the flag font either.
+fn is_flag(text: &str) -> bool {
+    text.chars().any(|c| matches!(c, '\u{1F1E6}'..='\u{1F1FF}'))
+}
+
 /// Windows keeps blue first; egui wants red first. Both are premultiplied.
 fn to_rgba(side: usize, mut bgra: Vec<u8>) -> ColorImage {
     for p in bgra.as_chunks_mut::<4>().0 {
@@ -188,16 +230,41 @@ mod tests {
         assert_eq!(img.as_raw(), [30, 20, 10, 255]);
     }
 
+    fn coloured(img: &ColorImage) -> bool {
+        img.as_raw()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|c| c[3] > 200 && c[0].abs_diff(c[1]) > 60)
+    }
+
     #[test]
     fn windows_draws_an_emoji_in_colour() {
         let p = Painter::new().expect("DirectWrite");
         let img = p.draw("🔥", 48).expect("a picture");
-        let coloured = img
-            .as_raw()
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .any(|c| c[3] > 200 && c[0].abs_diff(c[1]) > 60);
-        assert!(coloured, "the flame should be orange, not grey");
+        assert!(coloured(&img), "the flame should be orange, not grey");
+    }
+
+    #[test]
+    fn flags_are_drawn_in_colour() {
+        let p = Painter::new().expect("DirectWrite");
+        for flag in ["🇱🇻", "🇺🇸", "🇯🇵"] {
+            let img = p.draw(flag, 48).expect("a picture");
+            assert!(
+                coloured(&img),
+                "{flag} should be a flag, not two grey letters"
+            );
+        }
+    }
+
+    #[test]
+    fn only_flags_use_the_flag_font() {
+        assert!(is_flag("🇱🇻"));
+        assert!(!is_flag("🏁"));
+        assert!(!is_flag(
+            "🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}"
+        ));
+        assert!(!is_flag("🏳️‍🌈"));
+        assert!(!is_flag("📟"));
     }
 }
