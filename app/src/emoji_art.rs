@@ -37,7 +37,7 @@ const FONT_SHARE: f32 = 0.78;
 /// Bigger pictures than this are never asked for.
 const MAX_PX: u32 = 512;
 /// Country and region flags in colour (Twemoji art, see THIRD-PARTY-LICENSES.txt).
-const FLAG_FONT: &[u8] = include_bytes!("../assets/flags.ttf");
+pub const FLAG_FONT: &[u8] = include_bytes!("../assets/flags.ttf");
 
 /// One emoji at one size in pixels.
 pub type Key = (String, u32);
