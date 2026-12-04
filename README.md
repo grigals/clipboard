@@ -45,7 +45,7 @@ While PasteHistory runs, `Ctrl+Shift+V` opens it in every program, including tho
 
 <img src="docs/library.png" alt="The library showing a copied image">
 
-Press `Ctrl+M` for a compact list with one line for each clip, and `Ctrl+B` to collapse the side menu to icons. Both also have buttons.
+In Settings, type in **Find a setting** (`Ctrl+F`) to search every page at once. Press `Ctrl+M` for a compact list with one line for each clip, and `Ctrl+B` to collapse the side menu to icons. Both also have buttons.
 
 <img src="docs/compact.png" alt="The library with a compact list and the side menu collapsed to icons">
 

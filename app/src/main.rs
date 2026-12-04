@@ -363,7 +363,11 @@ impl App {
             match a.view.as_str() {
                 "settings" => {
                     let page = settings::Page::named(&a.page).unwrap_or(settings::Page::General);
-                    lib.settings = Some(settings::Settings::at(page));
+                    lib.settings = Some(if a.typed.is_empty() {
+                        settings::Settings::at(page)
+                    } else {
+                        settings::Settings::searching(&a.typed)
+                    });
                 }
                 _ => {
                     if let Some(c) = s

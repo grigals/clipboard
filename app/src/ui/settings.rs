@@ -95,6 +95,9 @@ pub struct Settings {
     recording: Option<usize>,
     new_app: String,
     repo: Option<String>,
+    search: String,
+    /// What the search found the last time it was drawn.
+    hits: Vec<(Page, t::Found)>,
 }
 
 impl Default for Settings {
@@ -104,6 +107,8 @@ impl Default for Settings {
             recording: None,
             new_app: String::new(),
             repo: None,
+            search: String::new(),
+            hits: vec![],
         }
     }
 }
@@ -116,11 +121,134 @@ impl Settings {
         }
     }
 
-    /// `true` when the person goes back to the library.
+    /// Shows what a search finds, for a picture of it.
+    pub fn searching(query: &str) -> Settings {
+        Settings {
+            search: query.into(),
+            ..Default::default()
+        }
+    }
+
     pub fn is_recording(&self) -> bool {
         self.recording.is_some()
     }
 
+    /// The pages by name, and the rows, that a search finds.
+    pub fn find(
+        &mut self,
+        ui: &mut Ui,
+        s: &Arc<Shared>,
+        p: &Pal,
+        query: &str,
+    ) -> Vec<(Page, t::Found)> {
+        let mut hits = vec![];
+        for (page, _, name, about) in PAGES {
+            if t::matches(query, &[name, about]) {
+                let f = t::Found {
+                    title: name.into(),
+                    about: about.into(),
+                    group: String::new(),
+                };
+                hits.push((page, f));
+            }
+            for f in t::rows_of(ui, |ui| self.page_ui(ui, s, p, page)) {
+                let wanted = t::matches(query, &[&f.title, &f.about, &f.group]);
+                if wanted && !hits.iter().any(|(_, h)| *h == f) {
+                    hits.push((page, f));
+                }
+            }
+        }
+        hits
+    }
+
+    fn page_ui(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal, page: Page) {
+        match page {
+            Page::General => general(ui, s, p),
+            Page::Shortcuts => self.shortcuts(ui, s, p),
+            Page::Popup => popup(ui, s, p),
+            Page::Categories => categories(ui, s, p),
+            Page::Appearance => appearance(ui, s, p),
+            Page::History => history(ui, s, p),
+            Page::Privacy => self.privacy(ui, s, p),
+            Page::Updates => self.updates(ui, s, p),
+            Page::Data => data(ui, s, p),
+            Page::About => about_page(ui, s, p),
+        }
+    }
+
+    fn open(&mut self, ui: &Ui, page: Page, row: Option<&str>) {
+        self.page = page;
+        self.search.clear();
+        t::seek(ui.ctx(), row);
+    }
+
+    /// The search box, or in the narrow menu a button that makes room for it.
+    fn search_box(&mut self, ui: &mut Ui, s: &Shared, p: &Pal) {
+        let id = Id::unique("settings-search");
+        let find = !self.is_recording()
+            && ui
+                .ctx()
+                .input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::F));
+        if s.cfg().library.narrow_side {
+            let row = t::nav(ui, p, ic::SEARCH, "Find a setting", None, false, None);
+            if t::nav_tip(row, "Find a setting (Ctrl+F)", None).clicked() || find {
+                s.change_cfg(|c| c.library.narrow_side = false);
+                ui.memory_mut(|m| m.request_focus(id));
+            }
+            return;
+        }
+        if find {
+            ui.memory_mut(|m| m.request_focus(id));
+        }
+        let w = ui.available_width();
+        let resp = t::field(
+            ui,
+            p,
+            &mut self.search,
+            "Find a setting",
+            Some(ic::SEARCH),
+            w,
+            id,
+        );
+        // Enter opens the first thing found.
+        if resp.lost_focus()
+            && ui.input(|i| i.key_pressed(egui::Key::Enter))
+            && let Some((page, f)) = self.hits.first().cloned()
+        {
+            self.open(ui, page, Some(&f.title));
+        }
+    }
+
+    /// What the search found, each opening its page.
+    fn results(&mut self, ui: &mut Ui, p: &Pal) {
+        let mut open = None;
+        for (page, f) in &self.hits {
+            let (_, ch, page_name, _) = PAGES
+                .iter()
+                .copied()
+                .find(|x| x.0 == *page)
+                .unwrap_or(PAGES[0]);
+            let is_page = f.title == page_name;
+            let place = if f.group.is_empty() || is_page {
+                page_name.to_string()
+            } else {
+                format!("{page_name} \u{203a} {}", f.group)
+            };
+            let line = if f.about.is_empty() || is_page {
+                place
+            } else {
+                format!("{place}  \u{b7}  {}", f.about)
+            };
+            if t::result(ui, p, ch, &f.title, &line).clicked() {
+                open = Some((*page, f.title.clone()));
+            }
+        }
+        if let Some((page, title)) = open {
+            self.open(ui, page, Some(&title));
+        }
+    }
+
+    /// `true` when the person goes back to the library.
     pub fn ui(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal, side: Rect, main: Rect) -> bool {
         let mut back = false;
         let before = self.page;
@@ -136,11 +264,15 @@ impl Settings {
                 if t::nav_tip(row, "Back to clips", None).clicked() {
                     back = true;
                 }
-                ui.add_space(8.0);
+                ui.add_space(6.0);
+                self.search_box(ui, s, p);
+                ui.add_space(6.0);
+                let searching = !self.search.trim().is_empty();
                 for (page, ch, name, _) in PAGES {
-                    let row = t::nav(ui, p, ch, name, None, self.page == page, None);
+                    let on = !searching && self.page == page;
+                    let row = t::nav(ui, p, ch, name, None, on, None);
                     if t::nav_tip(row, name, None).clicked() {
-                        self.page = page;
+                        self.open(ui, page, None);
                     }
                 }
             },
@@ -149,7 +281,15 @@ impl Settings {
             && ui.input(|i| i.key_pressed(egui::Key::Escape))
             && ui.memory(|m| m.focused().is_none())
         {
-            back = true;
+            // A search is closed first.
+            if self.search.is_empty() {
+                back = true;
+            } else {
+                self.search.clear();
+            }
+        }
+        if back || before != self.page {
+            t::seek(ui.ctx(), None);
         }
         if (back || before != self.page) && self.recording.take().is_some() {
             win::post(s, win::WM_REKEY);
@@ -166,11 +306,23 @@ impl Settings {
             Stroke::new(1.0, p.line),
             egui::StrokeKind::Inside,
         );
-        let (_, _, name, about) = PAGES
-            .iter()
-            .copied()
-            .find(|x| x.0 == self.page)
-            .unwrap_or(PAGES[0]);
+        let query = self.search.trim().to_string();
+        self.hits = if query.is_empty() {
+            vec![]
+        } else {
+            self.find(ui, s, p, &query)
+        };
+        let found = match self.hits.len() {
+            0 => format!("Nothing found for \u{201c}{query}\u{201d}"),
+            1 => "1 setting".to_string(),
+            n => format!("{n} settings"),
+        };
+        let (name, about) = if query.is_empty() {
+            let page = PAGES.iter().find(|x| x.0 == self.page).unwrap_or(&PAGES[0]);
+            (page.2, page.3)
+        } else {
+            ("Find a setting", found.as_str())
+        };
         let inner = Rect::from_min_max(r.min + vec2(28.0, 20.0), r.max - vec2(10.0, 2.0));
         ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
             egui::ScrollArea::vertical()
@@ -183,17 +335,10 @@ impl Settings {
                         t::dim(ui, p, about);
                     }
                     ui.add_space(8.0);
-                    match self.page {
-                        Page::General => general(ui, s, p),
-                        Page::Shortcuts => self.shortcuts(ui, s, p),
-                        Page::Popup => popup(ui, s, p),
-                        Page::Categories => categories(ui, s, p),
-                        Page::Appearance => appearance(ui, s, p),
-                        Page::History => history(ui, s, p),
-                        Page::Privacy => self.privacy(ui, s, p),
-                        Page::Updates => self.updates(ui, s, p),
-                        Page::Data => data(ui, s, p),
-                        Page::About => about_page(ui, s, p),
+                    if query.is_empty() {
+                        self.page_ui(ui, s, p, self.page);
+                    } else {
+                        self.results(ui, p);
                     }
                     ui.add_space(20.0);
                 });

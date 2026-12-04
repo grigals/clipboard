@@ -1003,14 +1003,142 @@ pub fn card<R>(ui: &mut Ui, p: &Pal, add: impl FnOnce(&mut Ui) -> R) -> R {
 
 /// A settings row: words on the left, the control on the right.
 pub fn row(ui: &mut Ui, p: &Pal, title: &str, about: &str, add: impl FnOnce(&mut Ui)) {
-    if ui.stack().info.tags.contains(GROUP) {
+    if collecting(ui) {
+        let found = Found {
+            title: title.into(),
+            about: about.into(),
+            group: group_title(ui),
+        };
+        ui.data_mut(|d| {
+            d.get_temp_mut_or_default::<Vec<Found>>(found_id())
+                .push(found)
+        });
+        return;
+    }
+    let rect = if ui.stack().info.tags.contains(GROUP) {
         if ui.min_rect().height() > 0.0 {
             line_between(ui, p);
         }
-        row_words(ui, p, title, about, add);
+        ui.scope(|ui| row_words(ui, p, title, about, add))
+            .response
+            .rect
     } else {
-        card(ui, p, |ui| row_words(ui, p, title, about, add));
+        ui.scope(|ui| card(ui, p, |ui| row_words(ui, p, title, about, add)))
+            .response
+            .rect
+    };
+    show_if_sought(ui, p, title, rect);
+}
+
+/// A settings row as the search sees it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Found {
+    pub title: String,
+    pub about: String,
+    /// The name of the card it is in, if that card has one.
+    pub group: String,
+}
+
+/// Marks an invisible pass that only lists the rows.
+const COLLECT: &str = "settings-collect";
+
+fn found_id() -> egui::Id {
+    egui::Id::unique("settings-found")
+}
+
+fn sought_id() -> egui::Id {
+    egui::Id::unique("settings-sought")
+}
+
+fn collecting(ui: &Ui) -> bool {
+    ui.stack().iter().any(|f| f.info.tags.contains(COLLECT))
+}
+
+fn group_title(ui: &Ui) -> String {
+    ui.stack()
+        .iter()
+        .find_map(|f| f.info.tags.get_downcast::<String>(GROUP).cloned())
+        .unwrap_or_default()
+}
+
+/// Runs `add` without drawing it or letting it be used, and gives the rows it would show.
+pub fn rows_of(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> Vec<Found> {
+    ui.data_mut(|d| d.remove::<Vec<Found>>(found_id()));
+    let tag = egui::UiStackInfo::default().with_tag(COLLECT);
+    let mut hidden = ui.new_child(UiBuilder::new().invisible().ui_stack_info(tag));
+    add(&mut hidden);
+    ui.data_mut(|d| d.remove_temp::<Vec<Found>>(found_id()))
+        .unwrap_or_default()
+}
+
+/// Points out the row with this title the next time it is shown.
+pub fn seek(ctx: &egui::Context, title: Option<&str>) {
+    ctx.data_mut(|d| {
+        d.remove::<(String, bool)>(sought_id());
+        if let Some(t) = title {
+            d.insert_temp(sought_id(), (t.to_string(), false));
+        }
+    });
+}
+
+fn show_if_sought(ui: &Ui, p: &Pal, title: &str, rect: Rect) {
+    let Some((sought, shown)) = ui.data(|d| d.get_temp::<(String, bool)>(sought_id())) else {
+        return;
+    };
+    if sought != title {
+        return;
     }
+    ui.painter().rect_stroke(
+        rect.expand(2.0),
+        12.0,
+        Stroke::new(2.0, p.accent),
+        StrokeKind::Inside,
+    );
+    if !shown {
+        ui.scroll_to_rect(rect, Some(Align::Center));
+        ui.data_mut(|d| d.insert_temp(sought_id(), (sought, true)));
+    }
+}
+
+/// `true` when every word of `query` is somewhere in `texts`.
+pub fn matches(query: &str, texts: &[&str]) -> bool {
+    let all = texts.join(" ").to_lowercase();
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    !words.is_empty() && words.iter().all(|w| all.contains(w.as_str()))
+}
+
+/// Something a search found: its icon, its name and where it is.
+pub fn result(ui: &mut Ui, p: &Pal, ch: char, title: &str, place: &str) -> Response {
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::click());
+    let hot = resp.hovered() || resp.has_focus();
+    ui.painter().rect(
+        r,
+        12.0,
+        if hot { p.card_hover } else { p.card },
+        Stroke::new(1.0, if resp.has_focus() { p.accent } else { p.line }),
+        StrokeKind::Inside,
+    );
+    icon_at(ui, pos2(r.left() + 26.0, r.center().y), ch, 16.0, p.accent);
+    let room = r.width() - 64.0;
+    let x = r.left() + 50.0;
+    one_line(
+        ui,
+        pos2(x, r.center().y - 9.0),
+        title,
+        body(p, 0.0),
+        p.text,
+        room,
+    );
+    one_line(
+        ui,
+        pos2(x, r.center().y + 10.0),
+        place,
+        body(p, -2.0),
+        p.faint,
+        room,
+    );
+    mark(&resp, title);
+    resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 /// Marks a card whose rows share it.
@@ -1021,8 +1149,13 @@ pub fn group(ui: &mut Ui, p: &Pal, title: &str, add: impl FnOnce(&mut Ui)) {
     if !title.is_empty() {
         heading(ui, p, title);
     }
+    let tag = || egui::UiStackInfo::default().with_tag_value(GROUP, title.to_string());
+    if collecting(ui) {
+        ui.scope_builder(UiBuilder::new().ui_stack_info(tag()), add);
+        return;
+    }
     card(ui, p, |ui| {
-        let tag = egui::UiStackInfo::default().with_tag(GROUP);
+        let tag = tag();
         ui.scope_builder(UiBuilder::new().ui_stack_info(tag), add);
     });
 }
@@ -1531,6 +1664,39 @@ mod tests {
         });
         out.textures_delta.clear();
         h
+    }
+
+    #[test]
+    fn every_word_of_a_search_must_be_found() {
+        assert!(matches("glass see", &["See-through", "", "Glass"]));
+        assert!(matches(
+            "  DARK ",
+            &["Theme", "Like Windows, Dark or Light"]
+        ));
+        assert!(!matches("glass blue", &["See-through", "Glass"]));
+        assert!(!matches("   ", &["Anything"]));
+    }
+
+    #[test]
+    fn the_settings_search_finds_rows_without_changing_them() {
+        use crate::ui::settings::{Page, Settings};
+        let ctx = egui::Context::default();
+        fonts(&ctx);
+        let s = Shared::new(Config::default(), Store::memory().unwrap(), true);
+        let p = Pal::new(&s.cfg(), true, true);
+        let mut st = Settings::default();
+        let mut hits = vec![];
+        let mut out = ctx.run_ui(RawInput::default(), |ui| {
+            hits = st.find(ui, &s, &p, "see-through");
+        });
+        out.textures_delta.clear();
+        assert_eq!(hits.len(), 1);
+        let (page, f) = &hits[0];
+        assert_eq!(
+            (*page, f.title.as_str(), f.group.as_str()),
+            (Page::Appearance, "See-through", "Glass")
+        );
+        assert_eq!(*s.cfg(), Config::default());
     }
 
     #[test]
