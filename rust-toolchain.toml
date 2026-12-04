@@ -1,6 +1,5 @@
-# One Rust version for every machine, so CI's cache key stays the same between runs.
-# Raise it on purpose, together with the other apps.
+# Managed by grigals/app-standards. One Rust version for every app, local and CI.
 [toolchain]
 channel = "1.99.1"
-components = ["rustfmt", "clippy"]
 profile = "minimal"
+components = ["rustfmt", "clippy"]

@@ -1,5 +1,5 @@
-# Runs only when the owner pushes a version tag such as v0.2.0 (the version in app/Cargo.toml).
-# Builds and checks through build.yml, then publishes those same files without compiling again.
+# Managed by grigals/app-standards (appkit.py sync). Change it there.
+# Push a tag vX.Y.Z matching app/Cargo.toml on a main commit whose CI passed: `appkit.py release X.Y.Z`.
 name: Release
 on:
   push:
@@ -7,58 +7,12 @@ on:
 permissions:
   contents: read
 jobs:
-  version:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Check the tag matches app/Cargo.toml
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          v=$(grep -m1 '^version *=' app/Cargo.toml | cut -d'"' -f2)
-          if [ "v$v" != "$TAG" ]; then
-            echo "::error::The tag $TAG doesn't match version $v in app/Cargo.toml"
-            exit 1
-          fi
-  ci:
-    needs: version
-    uses: ./.github/workflows/build.yml
-    permissions:
-      contents: read
-  publish:
-    needs: ci
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+  release:
+    uses: grigals/app-standards/.github/workflows/app-release.yml@v1.0.1
     permissions:
       contents: write
-      # For the proof of where the files were built.
+      actions: read
       id-token: write
       attestations: write
-    env:
-      TAG: ${{ github.ref_name }}
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: dist
-          path: dist
-      - name: Checksums
-        working-directory: dist
-        run: sha256sum -- *.exe *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt
-      - name: Record where the files were built
-        if: ${{ !github.event.repository.private }}
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: |
-            dist/*.exe
-            dist/*.zip
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          pre=()
-          if [[ "$TAG" == *-* ]]; then pre=(--prerelease); fi
-          gh release create "$TAG" dist/* --title "PasteHistory $TAG" --generate-notes "${pre[@]}"
+    with:
+      app-name: PasteHistory
