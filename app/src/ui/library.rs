@@ -124,17 +124,22 @@ impl Library {
         close
     }
 
-    /// Switches the compact views; not while keys are being chosen for a shortcut.
-    fn view_keys(&self, ui: &Ui, s: &Shared) {
+    /// Switches the compact views and opens Settings; not while keys are being chosen for a shortcut.
+    fn view_keys(&mut self, ui: &Ui, s: &Shared) {
         if self.settings.as_ref().is_some_and(Settings::is_recording) {
             return;
         }
-        let (side, rows) = ui.ctx().input_mut(|i| {
+        let library = self.settings.is_none();
+        let (side, rows, open) = ui.ctx().input_mut(|i| {
             (
                 i.consume_key(Modifiers::CTRL, Key::B),
-                self.settings.is_none() && i.consume_key(Modifiers::CTRL, Key::M),
+                library && i.consume_key(Modifiers::CTRL, Key::M),
+                library && i.consume_key(Modifiers::CTRL, Key::Comma),
             )
         });
+        if open {
+            self.settings = Some(Settings::default());
+        }
         if side {
             s.change_cfg(|c| c.library.narrow_side = !c.library.narrow_side);
         }
@@ -207,7 +212,7 @@ impl Library {
                 UpdateState::Available(_) | UpdateState::Ready(..)
             );
             let resp = t::nav(ui, p, ic::SETTINGS, "Settings", None, false, None);
-            let resp = t::nav_tip(resp, "Settings", None);
+            let resp = t::nav_tip(resp, "Settings (Ctrl+,)", None);
             if waiting {
                 ui.painter().circle_filled(
                     if cfg.library.narrow_side {

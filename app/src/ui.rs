@@ -1657,6 +1657,13 @@ mod tests {
         assert!(!s.cfg().library.narrow_side && !s.cfg().library.compact);
     }
 
+    #[test]
+    fn ctrl_comma_opens_settings() {
+        let (ctx, s, mut lib) = library();
+        frame(&ctx, &s, &mut lib, vec![ctrl(egui::Key::Comma)]);
+        assert!(lib.settings.is_some());
+    }
+
     fn height(add: impl Fn(&mut Ui, &Pal)) -> f32 {
         let ctx = egui::Context::default();
         fonts(&ctx);
