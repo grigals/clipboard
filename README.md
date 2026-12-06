@@ -1,3 +1,14 @@
+> [!NOTE]
+> **DEVELOPER NOTE**
+>
+> This is my attempt to re-write a modern vibe coded clipboard history. Past tools have not fit my flow, so it has been fun making something of my own.
+>
+> Feel free to submit ideas, bug reports or a PR.
+
+
+
+
+
 <div align="center">
 
 <img src="app/assets/icon.png" width="96" alt="PasteHistory icon">
