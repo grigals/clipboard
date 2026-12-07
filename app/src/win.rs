@@ -30,7 +30,6 @@ pub const MENU_TITLE: &str = "Clipboard Menu";
 
 pub const WM_REKEY: u32 = WM_APP + 1;
 pub const WM_SHOW: u32 = WM_APP + 2;
-/// Pauses the shortcuts while new ones are recorded; the hook records those Windows keeps.
 pub const WM_PAUSE_KEYS: u32 = WM_APP + 3;
 pub const WM_QUIT_ALL: u32 = WM_APP + 4;
 /// The icon's number in the program (see build.rs).
@@ -128,38 +127,40 @@ pub fn parse_keys(s: &str) -> Option<(u32, u16)> {
     (function || mods & (MOD_CONTROL | MOD_ALT | MOD_WIN) != 0).then_some((mods, key))
 }
 
-/// "Win+Shift+S" from modifiers and a key, if that makes a usable shortcut.
+/// The shortcut being held down right now, for the recorder in Settings.
+pub fn held_keys() -> Option<String> {
+    // Keys Windows keeps, such as Win+V, never reach the window: the hook took them.
+    if let Some((mods, vk)) = CATCHER.lock().recorded.take() {
+        return keys_text(mods, vk);
+    }
+    // SAFETY: plain call without pointers.
+    let down = |vk: u16| unsafe { GetAsyncKeyState(vk as i32) } < 0;
+    let key = (0x20u16..=0xDF).find(|&v| !is_modifier(v) && down(v) && key_name(v).is_some())?;
+    keys_text(mods_down(), key)
+}
+
+/// Modifiers and a key as "Ctrl+Shift+Alt+Win+V", when they make a usable shortcut.
 fn keys_text(mods: u32, vk: u16) -> Option<String> {
-    // Win first, as Windows itself writes them (Win+Shift+S).
     let mut parts: Vec<String> = [
-        (MOD_WIN, "Win"),
         (MOD_CONTROL, "Ctrl"),
         (MOD_SHIFT, "Shift"),
         (MOD_ALT, "Alt"),
+        (MOD_WIN, "Win"),
     ]
     .into_iter()
-    .filter(|m| mods & m.0 != 0)
-    .map(|m| m.1.to_string())
+    .filter(|&(m, _)| mods & m != 0)
+    .map(|(_, name)| name.to_string())
     .collect();
     parts.push(key_name(vk)?);
     let s = parts.join("+");
     parse_keys(&s).map(|_| s)
 }
 
-/// The shortcut being held down right now, for the recorder in Settings.
-pub fn held_keys() -> Option<String> {
-    // SAFETY: plain call without pointers.
-    let down = |vk: u16| unsafe { GetAsyncKeyState(vk as i32) } < 0;
-    let key = (0x20u16..=0xDF)
-        .filter(|&v| v != VK_LWIN && v != VK_RWIN && down(v))
-        .find(|&v| key_name(v).is_some())?;
-    keys_text(mods_down(), key)
-}
-
-/// A shortcut with Win that the hook recorded, such as Win+Shift+S; Windows would act on
-/// those before Settings could see them.
-pub fn recorded_keys() -> Option<String> {
-    CATCHER.lock().recorded.take()
+fn is_modifier(vk: u16) -> bool {
+    matches!(
+        vk,
+        VK_SHIFT | VK_CONTROL | VK_MENU | VK_LWIN | VK_RWIN | VK_LSHIFT..=VK_RMENU
+    )
 }
 
 fn register_keys(hwnd: HWND, s: &Shared) {
@@ -191,7 +192,7 @@ fn register_keys(hwnd: HWND, s: &Shared) {
         }
     }
     let (caught, names): (Vec<_>, Vec<_>) = caught.into_iter().unzip();
-    if !catch_keys(hwnd, caught, false) {
+    if !catch_keys(hwnd, caught) {
         bad.extend(names);
     }
     // Retry for as long as one of them can't be set up.
@@ -234,8 +235,10 @@ enum Verdict {
         id: usize,
         mask: bool,
     },
-    /// Recorded for Settings; Win is always held, so the mask key is always sent.
-    Record(String),
+    /// Taken for the shortcut recorder in Settings.
+    Record {
+        mask: bool,
+    },
 }
 
 struct Catcher {
@@ -245,9 +248,9 @@ struct Catcher {
     hwnd: isize,
     /// The hook's thread, or 0 when no hook is set.
     thread: u32,
-    /// Settings is recording a new shortcut.
+    /// Settings is recording a shortcut: the hook takes the next Win or Alt shortcut for it.
     recording: bool,
-    recorded: Option<String>,
+    recorded: Option<(u32, u16)>,
 }
 
 static CATCHER: parking_lot::Mutex<Catcher> = parking_lot::Mutex::new(Catcher {
@@ -260,14 +263,7 @@ static CATCHER: parking_lot::Mutex<Catcher> = parking_lot::Mutex::new(Catcher {
 });
 
 /// Decides about `vk` going down or up while exactly `mods` are held.
-fn judge(
-    keys: &[Caught],
-    held: &mut Option<u16>,
-    recording: bool,
-    vk: u16,
-    down: bool,
-    mods: u32,
-) -> Verdict {
+fn judge(keys: &[Caught], held: &mut Option<u16>, vk: u16, down: bool, mods: u32) -> Verdict {
     if *held == Some(vk) {
         if !down {
             *held = None;
@@ -276,13 +272,6 @@ fn judge(
     }
     if !down {
         return Verdict::Pass;
-    }
-    if recording
-        && mods & MOD_WIN != 0
-        && let Some(s) = keys_text(mods, vk)
-    {
-        *held = Some(vk);
-        return Verdict::Record(s);
     }
     match keys.iter().find(|k| k.vk == vk && k.mods == mods) {
         Some(k) => {
@@ -294,6 +283,24 @@ fn judge(
         }
         None => Verdict::Pass,
     }
+}
+
+/// Decides about a key while a shortcut is being recorded. Win and Alt shortcuts are taken
+/// here, because Windows acts on some of them (Win+V opens its own clipboard) and moves
+/// the focus away before Settings could read them; the rest Settings reads itself.
+fn judge_recording(held: &mut Option<u16>, vk: u16, down: bool, mods: u32) -> Verdict {
+    if *held == Some(vk) {
+        if !down {
+            *held = None;
+        }
+        return Verdict::Swallow;
+    }
+    let shortcut = mods & (MOD_WIN | MOD_ALT) != 0 && !is_modifier(vk) && key_name(vk).is_some();
+    if !down || !shortcut {
+        return Verdict::Pass;
+    }
+    *held = Some(vk);
+    Verdict::Record { mask: true }
 }
 
 fn mods_down() -> u32 {
@@ -319,35 +326,35 @@ unsafe extern "system" fn key_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT
             // Typed keys only: the mask key and pasting come back through here too.
             if k.flags & LLKHF_INJECTED == 0 {
                 let down = matches!(wp as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+                let (vk, mods) = (k.vkCode as u16, mods_down());
                 let (verdict, hwnd) = {
                     let mut c = CATCHER.lock();
                     let c = &mut *c;
-                    let v = judge(
-                        &c.keys,
-                        &mut c.held,
-                        c.recording,
-                        k.vkCode as u16,
-                        down,
-                        mods_down(),
-                    );
-                    if let Verdict::Record(s) = &v {
-                        c.recorded = Some(s.clone());
+                    let v = if c.recording {
+                        judge_recording(&mut c.held, vk, down, mods)
+                    } else {
+                        judge(&c.keys, &mut c.held, vk, down, mods)
+                    };
+                    if let Verdict::Record { .. } = v {
+                        c.recorded = Some((mods, vk));
                     }
                     (v, c.hwnd)
+                };
+                let mask = |on: bool| {
+                    if on {
+                        let mut m = [key(MASK_KEY, false), key(MASK_KEY, true)];
+                        SendInput(2, m.as_mut_ptr(), std::mem::size_of::<INPUT>() as i32);
+                    }
                 };
                 match verdict {
                     Verdict::Pass => {}
                     Verdict::Swallow => return 1,
-                    Verdict::Record(_) => {
-                        let mut m = [key(MASK_KEY, false), key(MASK_KEY, true)];
-                        SendInput(2, m.as_mut_ptr(), std::mem::size_of::<INPUT>() as i32);
+                    Verdict::Record { mask: on } => {
+                        mask(on);
                         return 1;
                     }
-                    Verdict::Fire { id, mask } => {
-                        if mask {
-                            let mut m = [key(MASK_KEY, false), key(MASK_KEY, true)];
-                            SendInput(2, m.as_mut_ptr(), std::mem::size_of::<INPUT>() as i32);
-                        }
+                    Verdict::Fire { id, mask: on } => {
+                        mask(on);
                         PostMessageW(h(hwnd), WM_HOTKEY, id, 0);
                         return 1;
                     }
@@ -358,8 +365,17 @@ unsafe extern "system" fn key_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT
     }
 }
 
-/// Gives `keys` to the hook: it is set with the first (or for recording) and removed with the last.
-fn catch_keys(hwnd: HWND, keys: Vec<Caught>, recording: bool) -> bool {
+/// Gives `keys` to the hook: it is set with the first and removed with the last.
+fn catch_keys(hwnd: HWND, keys: Vec<Caught>) -> bool {
+    set_hook(hwnd, keys, false)
+}
+
+/// Keeps the hook while Settings records a shortcut, so keys Windows keeps can be recorded.
+fn record_keys(hwnd: HWND) -> bool {
+    set_hook(hwnd, vec![], true)
+}
+
+fn set_hook(hwnd: HWND, keys: Vec<Caught>, recording: bool) -> bool {
     let mut c = CATCHER.lock();
     c.hwnd = hwnd as isize;
     c.held = None;
@@ -383,7 +399,10 @@ fn catch_keys(hwnd: HWND, keys: Vec<Caught>, recording: bool) -> bool {
     let mut c = CATCHER.lock();
     match thread {
         Some(t) => c.thread = t,
-        None => c.keys.clear(),
+        None => {
+            c.keys.clear();
+            c.recording = false;
+        }
     }
     thread.is_some()
 }
@@ -541,7 +560,7 @@ unsafe extern "system" fn background_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 for id in 1..=4 {
                     UnregisterHotKey(hwnd, id);
                 }
-                catch_keys(hwnd, vec![], true);
+                record_keys(hwnd);
             }
             WM_SHOW => show_main(s, Goto::Library),
             WM_WTSSESSION_CHANGE if wp as u32 == WTS_SESSION_LOCK => {
@@ -779,6 +798,13 @@ pub fn in_front(hwnd: isize) -> Option<bool> {
     (!f.is_null()).then_some(f as isize == hwnd)
 }
 
+/// The window in front, if it belongs to another program.
+pub fn other_in_front() -> Option<isize> {
+    // SAFETY: plain call without pointers.
+    let f = unsafe { GetForegroundWindow() };
+    (!f.is_null() && !is_own(f)).then_some(f as isize)
+}
+
 pub fn popup_size(c: &Config) -> (f32, f32) {
     let wd = if c.popup.show_preview {
         c.popup.width.max(560)
@@ -874,6 +900,8 @@ pub fn hide_popup(s: &Shared, back: bool) {
     if hwnd == 0 || !s.popup_open.swap(false, SeqCst) {
         return;
     }
+    // A pin holds this opening only; the next one closes as usual.
+    s.popup_pinned.store(false, SeqCst);
     // SAFETY: a window of this program, and `r` outlives the call that fills it.
     unsafe {
         if s.cfg().popup.place == Place::Last {
@@ -1165,7 +1193,8 @@ fn deliver(
         return;
     }
     let target = s.target_hwnd.load(SeqCst);
-    if paste {
+    // A pinned popup stays in sight; the paste still goes to the window in use.
+    if paste && !s.popup_pinned.load(SeqCst) {
         hide_popup(s, true);
     }
     let s = s.clone();
@@ -1430,37 +1459,73 @@ mod tests {
         let mut held = None;
         let keys = [WIN_V];
         let fire = Verdict::Fire { id: 1, mask: true };
-        assert_eq!(judge(&keys, &mut held, false, 0x56, true, MOD_WIN), fire);
+        assert_eq!(judge(&keys, &mut held, 0x56, true, MOD_WIN), fire);
         assert_eq!(
-            judge(&keys, &mut held, false, 0x56, true, MOD_WIN),
+            judge(&keys, &mut held, 0x56, true, MOD_WIN),
             Verdict::Swallow
         );
         assert_eq!(
-            judge(&keys, &mut held, false, 0x56, false, MOD_WIN),
+            judge(&keys, &mut held, 0x56, false, MOD_WIN),
             Verdict::Swallow
         );
         assert_eq!(held, None);
-        assert_eq!(judge(&keys, &mut held, false, 0x56, true, MOD_WIN), fire);
+        assert_eq!(judge(&keys, &mut held, 0x56, true, MOD_WIN), fire);
     }
 
     #[test]
     fn other_keys_and_other_modifiers_pass_through() {
         let mut held = None;
         let keys = [WIN_V];
-        assert_eq!(judge(&keys, &mut held, false, 0x56, true, 0), Verdict::Pass);
+        assert_eq!(judge(&keys, &mut held, 0x56, true, 0), Verdict::Pass);
         assert_eq!(
-            judge(&keys, &mut held, false, 0x56, true, MOD_WIN | MOD_SHIFT),
+            judge(&keys, &mut held, 0x56, true, MOD_WIN | MOD_SHIFT),
             Verdict::Pass
         );
+        assert_eq!(judge(&keys, &mut held, 0x43, true, MOD_WIN), Verdict::Pass);
+        assert_eq!(judge(&keys, &mut held, 0x56, false, MOD_WIN), Verdict::Pass);
+        assert_eq!(held, None);
+    }
+
+    #[test]
+    fn win_v_is_taken_for_the_recorder_with_its_repeats_and_release() {
+        let mut held = None;
+        let take = Verdict::Record { mask: true };
+        assert_eq!(judge_recording(&mut held, 0x56, true, MOD_WIN), take);
         assert_eq!(
-            judge(&keys, &mut held, false, 0x43, true, MOD_WIN),
-            Verdict::Pass
+            judge_recording(&mut held, 0x56, true, MOD_WIN),
+            Verdict::Swallow
         );
         assert_eq!(
-            judge(&keys, &mut held, false, 0x56, false, MOD_WIN),
-            Verdict::Pass
+            judge_recording(&mut held, 0x56, false, MOD_WIN),
+            Verdict::Swallow
         );
         assert_eq!(held, None);
+        assert_eq!(keys_text(MOD_WIN, 0x56).as_deref(), Some("Win+V"));
+    }
+
+    #[test]
+    fn the_recorder_leaves_modifiers_and_plain_keys_to_settings() {
+        let mut held = None;
+        for (vk, mods) in [
+            (VK_LWIN, MOD_WIN),
+            (VK_LMENU, MOD_ALT),
+            (0x56, 0),
+            (0x56, MOD_CONTROL | MOD_SHIFT),
+            (VK_ESCAPE, 0),
+        ] {
+            assert_eq!(judge_recording(&mut held, vk, true, mods), Verdict::Pass);
+        }
+        assert_eq!(held, None);
+    }
+
+    #[test]
+    fn recorded_keys_are_written_in_a_fixed_order() {
+        let all = MOD_WIN | MOD_ALT | MOD_SHIFT | MOD_CONTROL;
+        assert_eq!(
+            keys_text(all, 0x7B).as_deref(),
+            Some("Ctrl+Shift+Alt+Win+F12")
+        );
+        assert_eq!(keys_text(MOD_SHIFT, 0x56), None);
     }
 
     #[test]
@@ -1470,44 +1535,8 @@ mod tests {
             mods: MOD_CONTROL | MOD_SHIFT,
             vk: 0x56,
         }];
-        let v = judge(&keys, &mut None, false, 0x56, true, MOD_CONTROL | MOD_SHIFT);
+        let v = judge(&keys, &mut None, 0x56, true, MOD_CONTROL | MOD_SHIFT);
         assert_eq!(v, Verdict::Fire { id: 2, mask: false });
-    }
-
-    #[test]
-    fn win_shift_s_can_be_recorded_before_windows_takes_it() {
-        let mut held = None;
-        let mods = MOD_WIN | MOD_SHIFT;
-        assert_eq!(
-            judge(&[], &mut held, true, 0x53, true, mods),
-            Verdict::Record("Win+Shift+S".into())
-        );
-        assert_eq!(
-            judge(&[], &mut held, true, 0x53, false, mods),
-            Verdict::Swallow
-        );
-        assert_eq!(held, None);
-    }
-
-    #[test]
-    fn recording_leaves_shortcuts_without_win_to_settings() {
-        let v = judge(&[], &mut None, true, 0x53, true, MOD_CONTROL | MOD_SHIFT);
-        assert_eq!(v, Verdict::Pass);
-        assert_eq!(
-            judge(&[], &mut None, false, 0x53, true, MOD_WIN),
-            Verdict::Pass
-        );
-    }
-
-    #[test]
-    fn shortcut_names_list_modifiers_in_a_fixed_order() {
-        let all = MOD_WIN | MOD_ALT | MOD_SHIFT | MOD_CONTROL;
-        assert_eq!(
-            keys_text(all, 0x53).as_deref(),
-            Some("Win+Ctrl+Shift+Alt+S")
-        );
-        assert_eq!(keys_text(MOD_SHIFT, 0x53), None);
-        assert_eq!(keys_text(0, 0x70).as_deref(), Some("F1"));
     }
 
     #[test]

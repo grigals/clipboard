@@ -38,6 +38,8 @@ pub struct Shared {
     /// The window to paste into.
     pub target_hwnd: AtomicIsize,
     pub popup_open: AtomicBool,
+    /// Pinned with its button, the popup stays open while other windows are used.
+    pub popup_pinned: AtomicBool,
     pub popup_gen: AtomicU64,
     pub menu_open: AtomicBool,
     pub menu_gen: AtomicU64,
@@ -86,6 +88,7 @@ impl Shared {
             menu_hwnd: AtomicIsize::new(0),
             target_hwnd: AtomicIsize::new(0),
             popup_open: AtomicBool::new(false),
+            popup_pinned: AtomicBool::new(false),
             popup_gen: AtomicU64::new(0),
             menu_open: AtomicBool::new(false),
             menu_gen: AtomicU64::new(0),

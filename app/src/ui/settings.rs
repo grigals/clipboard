@@ -26,6 +26,18 @@ pub enum Page {
     About,
 }
 
+/// The widest the settings column grows; wider lines are hard to follow.
+const COLUMN_MAX: f32 = 820.0;
+/// Room kept free on the right for the scroll bar.
+const SCROLL_GAP: f32 = 18.0;
+
+/// Where the settings column starts and how wide it is, in `room`: as wide as it
+/// may be, and centred once the window is wider than that.
+fn column(room: f32) -> (f32, f32) {
+    let width = room.min(COLUMN_MAX);
+    (((room - width) / 2.0).floor().max(0.0), width)
+}
+
 /// The order all grigals apps share: General, Appearance, the app's own pages, Shortcuts,
 /// Backup and files, Updates, About.
 const PAGES: [(Page, char, &str, &str); 11] = [
@@ -44,7 +56,7 @@ const PAGES: [(Page, char, &str, &str); 11] = [
     (
         Page::Popup,
         ic::PASTE,
-        "Popup",
+        "Clipboard",
         "The window that opens with your shortcut",
     ),
     (
@@ -348,18 +360,23 @@ impl Settings {
                 .id_salt(("settings", name))
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    ui.set_max_width((inner.width() - 18.0).min(820.0));
-                    ui.label(RichText::new(name).font(t::bold(p, 9.0)).color(p.text));
-                    if !about.is_empty() {
-                        t::dim(ui, p, about);
-                    }
-                    ui.add_space(8.0);
-                    if query.is_empty() {
-                        self.page_ui(ui, s, p, self.page);
-                    } else {
-                        self.results(ui, p);
-                    }
-                    ui.add_space(20.0);
+                    let (left, width) = column(inner.width() - SCROLL_GAP);
+                    let at = ui.cursor().min + vec2(left, 0.0);
+                    let col = Rect::from_min_max(at, pos2(at.x + width, ui.max_rect().bottom()));
+                    ui.scope_builder(UiBuilder::new().max_rect(col), |ui| {
+                        ui.set_max_width(width);
+                        ui.label(RichText::new(name).font(t::bold(p, 9.0)).color(p.text));
+                        if !about.is_empty() {
+                            t::dim(ui, p, about);
+                        }
+                        ui.add_space(8.0);
+                        if query.is_empty() {
+                            self.page_ui(ui, s, p, self.page);
+                        } else {
+                            self.results(ui, p);
+                        }
+                        ui.add_space(20.0);
+                    });
                 });
         });
         back
@@ -370,7 +387,7 @@ impl Settings {
         let problems = s.hotkey_problems.lock().clone();
         let rows = [
             (
-                "Open the popup",
+                "Open Clipboard",
                 "Shows your clips beside the pointer",
                 cfg.shortcuts.popup.clone(),
             ),
@@ -455,8 +472,6 @@ impl Settings {
             if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                 self.recording = None;
                 win::post(s, win::WM_REKEY);
-            } else if let Some(k) = win::recorded_keys() {
-                set = Some((i, k));
             } else if ui.input(|i| i.viewport().focused.unwrap_or(false))
                 && let Some(k) = win::held_keys()
             {
@@ -492,7 +507,7 @@ impl Settings {
             win::post(s, win::WM_REKEY);
         }
         ui.add_space(6.0);
-        t::heading(ui, p, "Inside the popup");
+        t::heading(ui, p, "Inside Clipboard");
         t::card(ui, p, |ui| {
             for (k, what) in [
                 ("Enter", "Paste the chosen clip"),
@@ -1088,7 +1103,7 @@ fn lock_again(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
         ui,
         p,
         "After this long without use",
-        "Counted from the last time you used the popup or library",
+        "Counted from the last time you used Clipboard or the library",
         |ui| {
             let mut v = s.cfg().lock.after_minutes;
             if t::segmented(
@@ -1138,7 +1153,7 @@ fn lock_again(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
 
 fn popup(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     let cfg = s.cfg();
-    t::row(ui, p, "Open it", "Where the popup appears", |ui| {
+    t::row(ui, p, "Open it", "Where Clipboard appears", |ui| {
         let mut v = cfg.popup.place;
         if t::segmented(
             ui,
@@ -1166,7 +1181,7 @@ fn popup(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
         s,
         p,
         "Compact list",
-        "More clips at a glance in the popup",
+        "More clips at a glance in Clipboard",
         |c| &mut c.popup.compact,
     );
     switch(
@@ -1199,7 +1214,7 @@ fn popup(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     slider(ui, s, p, ("Height", ""), scale(320..=900, " px"), |c| {
         &mut c.popup.height
     });
-    if t::button(ui, p, Some(ic::PASTE), "Try the popup", Look::Primary).clicked() && !s.demo {
+    if t::button(ui, p, Some(ic::PASTE), "Try Clipboard", Look::Primary).clicked() && !s.demo {
         win::show_popup(s);
     }
 }
@@ -1735,6 +1750,16 @@ Windows build {build}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_narrow_window_uses_all_its_width() {
+        assert_eq!(column(600.0), (0.0, 600.0));
+    }
+
+    #[test]
+    fn a_wide_window_centres_the_settings() {
+        assert_eq!(column(1820.0), (500.0, COLUMN_MAX));
+    }
 
     #[test]
     fn pages_come_in_the_shared_order() {

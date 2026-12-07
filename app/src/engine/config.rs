@@ -292,6 +292,9 @@ impl Config {
         self.history.max_image_mb = self.history.max_image_mb.clamp(1, 200);
         self.emoji.tone = self.emoji.tone.min(5);
         self.emoji.recent.truncate(super::emoji::RECENT_MAX);
+        if let Some(new) = super::update::moved_to(&self.updates.repository) {
+            self.updates.repository = new.to_string();
+        }
         self
     }
 }
