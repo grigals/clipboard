@@ -198,7 +198,7 @@ impl Popup {
             .update(s, &self.q, self.filter, cfg.popup.pinned_first);
         let n = self.list.len();
         if step != 0 && n > 0 {
-            self.sel = (self.sel as i64 + step).clamp(0, n as i64 - 1) as usize;
+            self.sel = moved(self.sel, step, n);
             self.scroll = true;
         }
         self.sel = self.sel.min(n.saturating_sub(1));
@@ -648,6 +648,16 @@ impl Popup {
     }
 }
 
+/// The row a key moves to. Up on the first row goes round to the last, so the
+/// bottom of a long list is one key away; other steps stop at the ends.
+fn moved(sel: usize, step: i64, n: usize) -> usize {
+    let last = n.saturating_sub(1);
+    if sel == 0 && step == -1 {
+        return last;
+    }
+    (sel as i64 + step).clamp(0, last as i64) as usize
+}
+
 #[derive(Clone, Copy)]
 pub struct RowLook {
     pub compact: bool,
@@ -768,4 +778,32 @@ fn footer(
             });
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::moved;
+
+    #[test]
+    fn up_on_the_first_row_goes_to_the_last() {
+        assert_eq!(moved(0, -1, 40), 39);
+    }
+
+    #[test]
+    fn up_and_down_move_one_row_inside_the_list() {
+        assert_eq!((moved(5, -1, 40), moved(5, 1, 40)), (4, 6));
+    }
+
+    #[test]
+    fn page_keys_and_down_stop_at_the_ends() {
+        assert_eq!(
+            (moved(0, -7, 40), moved(39, 1, 40), moved(36, 7, 40)),
+            (0, 39, 39)
+        );
+    }
+
+    #[test]
+    fn a_single_row_stays_put() {
+        assert_eq!(moved(0, -1, 1), 0);
+    }
 }
