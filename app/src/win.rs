@@ -726,6 +726,13 @@ pub fn in_front(hwnd: isize) -> Option<bool> {
     (!f.is_null()).then_some(f as isize == hwnd)
 }
 
+/// The window in front, if it belongs to another program.
+pub fn other_in_front() -> Option<isize> {
+    // SAFETY: plain call without pointers.
+    let f = unsafe { GetForegroundWindow() };
+    (!f.is_null() && !is_own(f)).then_some(f as isize)
+}
+
 pub fn popup_size(c: &Config) -> (f32, f32) {
     let wd = if c.popup.show_preview {
         c.popup.width.max(560)
@@ -821,6 +828,8 @@ pub fn hide_popup(s: &Shared, back: bool) {
     if hwnd == 0 || !s.popup_open.swap(false, SeqCst) {
         return;
     }
+    // A pin holds this opening only; the next one closes as usual.
+    s.popup_pinned.store(false, SeqCst);
     // SAFETY: a window of this program, and `r` outlives the call that fills it.
     unsafe {
         if s.cfg().popup.place == Place::Last {
@@ -1112,7 +1121,8 @@ fn deliver(
         return;
     }
     let target = s.target_hwnd.load(SeqCst);
-    if paste {
+    // A pinned popup stays in sight; the paste still goes to the window in use.
+    if paste && !s.popup_pinned.load(SeqCst) {
         hide_popup(s, true);
     }
     let s = s.clone();
