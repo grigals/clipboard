@@ -4,7 +4,10 @@
 use crate::win;
 use std::path::{Path, PathBuf};
 
-const UNINSTALL_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PasteHistory";
+const UNINSTALL_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Clipboard";
+/// Where versions before the rename registered; removed so Installed apps lists one entry.
+const LEGACY_UNINSTALL_KEY: &str =
+    "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PasteHistory";
 const EXE: &str = "Clipboard.exe";
 /// Installed beside the program.
 const LICENCES: [(&str, &str); 2] = [
@@ -155,6 +158,7 @@ fn register(exe: &Path) {
     win::write_number(UNINSTALL_KEY, "NoModify", 1);
     win::write_number(UNINSTALL_KEY, "NoRepair", 1);
     win::write_number(UNINSTALL_KEY, "EstimatedSize", kb);
+    win::delete_key(LEGACY_UNINSTALL_KEY);
 }
 
 pub fn install(o: &Options) -> Result<PathBuf, String> {
@@ -247,6 +251,7 @@ pub fn uninstall(delete_clips: bool) -> Result<(), String> {
     let _ = std::fs::remove_file(desktop_link());
     win::autostart(false);
     win::delete_key(UNINSTALL_KEY);
+    win::delete_key(LEGACY_UNINSTALL_KEY);
     if delete_clips {
         remove_data(&crate::engine::config::data_dir());
     }

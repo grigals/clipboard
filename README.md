@@ -125,14 +125,21 @@ Settings apply at once. They also live in `%APPDATA%\PasteHistory\settings.json`
 
 ## Install
 
-Clipboard was previously called PasteHistory. Setup upgrades existing installations in place. Clipboard keeps using `%APPDATA%\PasteHistory` so your history and settings remain available. For a portable upgrade, unpack the new version into the same folder and launch `Clipboard.exe`.
-
 Releases offer two downloads:
 
 - **Setup** – `Clipboard-Setup-x.y.z.exe` installs for you only, without an administrator. Remove it in Windows Settings › Apps.
 - **Portable** – unzip `Clipboard-Portable-x.y.z.zip` and run it; clips and settings stay in that folder.
 
 The setup isn't signed yet, so Windows SmartScreen may ask for confirmation the first time.
+
+### Coming from PasteHistory
+
+Clipboard was called PasteHistory up to version 0.3.1. Your history and settings carry over:
+
+- **Setup** – run the new setup, or let the built-in update do it. It upgrades the existing copy in its folder, replaces `PasteHistory.exe` and its shortcuts with `Clipboard.exe`, and keeps your desktop shortcut and autostart choices. Windows Settings › Apps then lists one entry, Clipboard.
+- **Portable** – unzip the new version into the same folder, delete `PasteHistory.exe`, and run `Clipboard.exe`.
+
+The data folder keeps its old name, `%APPDATA%\PasteHistory`, so nothing has to be moved.
 
 ## Build
 
