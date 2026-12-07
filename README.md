@@ -36,7 +36,7 @@ A fast, modern clipboard manager for Windows, written in Rust.
 ## What it does
 
 - **Remembers what you copy** – text, links, images, files and colours, all searchable.
-- **Pastes from a popup** – press `Ctrl+Shift+V` anywhere, type to search, press `Enter`.
+- **Pastes from the Clipboard window** – press `Ctrl+Shift+V` anywhere, type to search, press `Enter`.
 - **Finds any emoji** – type `:` and a word, such as `:party`, or open the Emoji list, then press `Enter` to paste it.
 - **Keeps what matters** – pin clips or sort them into coloured folders.
 - **Shows only what you use** – hide categories such as Colours or Files and put the rest, folders included, in your own order.
@@ -46,17 +46,17 @@ A fast, modern clipboard manager for Windows, written in Rust.
 
 ## Paste without leaving the keyboard
 
-<img src="docs/popup.png" alt="The paste popup with search, filters, folders and a preview">
+<img src="docs/popup.png" alt="The Clipboard window with search, filters, folders and a preview">
 
 <details><summary>Dark theme</summary>
 
-<img src="docs/popup-dark.png" alt="The paste popup with search, filters, folders and a preview">
+<img src="docs/popup-dark.png" alt="The Clipboard window with search, filters, folders and a preview">
 
 </details>
 
 | Keys | Action |
 | --- | --- |
-| `Ctrl+Shift+V` | Open the popup (you can change this) |
+| `Ctrl+Shift+V` | Open Clipboard (you can change this) |
 | `Enter` | Paste |
 | `Shift+Enter` | Paste as plain text |
 | `Ctrl+1` – `Ctrl+9` | Paste one of the first nine |
@@ -65,7 +65,7 @@ A fast, modern clipboard manager for Windows, written in Rust.
 
 ### Emoji
 
-Type `:` in the popup's search box, or press `Tab` until the Emoji list opens, to search every emoji by name or keyword. Arrow keys move around the grid, `Enter` pastes, `Ctrl+Enter` only copies, and `Ctrl+T` changes the skin tone. Recently used emoji come first, except in incognito.
+Type `:` in Clipboard's search box, or press `Tab` until the Emoji list opens, to search every emoji by name or keyword. Arrow keys move around the grid, `Enter` pastes, `Ctrl+Enter` only copies, and `Ctrl+T` changes the skin tone. Recently used emoji come first, except in incognito.
 
 While Clipboard runs, `Ctrl+Shift+V` opens it in every program, including those that use these keys for plain-text paste. Choose other keys in Settings › Shortcuts; keys Windows keeps for itself, such as `Win+V`, work too, without changing any Windows setting.
 
@@ -99,7 +99,7 @@ Press `Ctrl+,` to open Settings. There, type in **Find a setting** (`Ctrl+F`) to
 
 </details>
 
-Drag a category or folder in the side list, or right-click it to move or hide it. Settings › Categories does the same from the keyboard. Hiding one never deletes clips; they stay under All clips. The popup follows the same order.
+Drag a category or folder in the side list, or right-click it to move or hide it. Settings › Categories does the same from the keyboard. Hiding one never deletes clips; they stay under All clips. Clipboard follows the same order.
 
 ## Private when you need it
 
@@ -132,7 +132,7 @@ Clipboard goes online only to look for updates, which you can turn off, or when 
 
 </details>
 
-Settings apply at once. They also live in `%APPDATA%\PasteHistory\settings.json` (beside the program in the portable version), and changes saved there are picked up right away. Recent emoji, the popup's last place and the time of the last update check are kept apart in `state.json`. A damaged value keeps its default and never stops the program.
+Settings apply at once. They also live in `%APPDATA%\PasteHistory\settings.json` (beside the program in the portable version), and changes saved there are picked up right away. Recent emoji, Clipboard's last place and the time of the last update check are kept apart in `state.json`. A damaged value keeps its default and never stops the program.
 
 ## Install
 

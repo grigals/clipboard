@@ -44,7 +44,7 @@ const PAGES: [(Page, char, &str, &str); 11] = [
     (
         Page::Popup,
         ic::PASTE,
-        "Popup",
+        "Clipboard",
         "The window that opens with your shortcut",
     ),
     (
@@ -370,7 +370,7 @@ impl Settings {
         let problems = s.hotkey_problems.lock().clone();
         let rows = [
             (
-                "Open the popup",
+                "Open Clipboard",
                 "Shows your clips beside the pointer",
                 cfg.shortcuts.popup.clone(),
             ),
@@ -490,7 +490,7 @@ impl Settings {
             win::post(s, win::WM_REKEY);
         }
         ui.add_space(6.0);
-        t::heading(ui, p, "Inside the popup");
+        t::heading(ui, p, "Inside Clipboard");
         t::card(ui, p, |ui| {
             for (k, what) in [
                 ("Enter", "Paste the chosen clip"),
@@ -1086,7 +1086,7 @@ fn lock_again(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
         ui,
         p,
         "After this long without use",
-        "Counted from the last time you used the popup or library",
+        "Counted from the last time you used Clipboard or the library",
         |ui| {
             let mut v = s.cfg().lock.after_minutes;
             if t::segmented(
@@ -1136,7 +1136,7 @@ fn lock_again(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
 
 fn popup(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     let cfg = s.cfg();
-    t::row(ui, p, "Open it", "Where the popup appears", |ui| {
+    t::row(ui, p, "Open it", "Where Clipboard appears", |ui| {
         let mut v = cfg.popup.place;
         if t::segmented(
             ui,
@@ -1164,7 +1164,7 @@ fn popup(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
         s,
         p,
         "Compact list",
-        "More clips at a glance in the popup",
+        "More clips at a glance in Clipboard",
         |c| &mut c.popup.compact,
     );
     switch(
@@ -1197,7 +1197,7 @@ fn popup(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     slider(ui, s, p, ("Height", ""), scale(320..=900, " px"), |c| {
         &mut c.popup.height
     });
-    if t::button(ui, p, Some(ic::PASTE), "Try the popup", Look::Primary).clicked() && !s.demo {
+    if t::button(ui, p, Some(ic::PASTE), "Try Clipboard", Look::Primary).clicked() && !s.demo {
         win::show_popup(s);
     }
 }

@@ -47,7 +47,7 @@ impl Menu {
                 ui,
                 p,
                 ic::PASTE,
-                &format!("Paste popup   {k}"),
+                &format!("Clipboard   {k}"),
                 None,
                 false,
                 None,
