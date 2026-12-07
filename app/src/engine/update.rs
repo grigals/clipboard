@@ -46,6 +46,19 @@ pub fn installs_from(repo: &str, home: &str) -> bool {
     !home.is_empty() && repo.eq_ignore_ascii_case(home)
 }
 
+/// Repositories that were renamed, old name first. GitHub redirects the old address, but the
+/// setup files it then lists carry the new one, so an old name would never install an update.
+const MOVED: &[(&str, &str)] = &[("grigals/paste-history", "grigals/clipboard")];
+
+/// The repository's current name, for a saved address that was renamed since.
+pub fn moved_to(repo: &str) -> Option<&'static str> {
+    let repo = clean_repository(repo)?;
+    MOVED
+        .iter()
+        .find(|(old, _)| repo.eq_ignore_ascii_case(old))
+        .map(|&(_, new)| new)
+}
+
 /// Accepts "owner/name" and a pasted GitHub address.
 pub fn clean_repository(s: &str) -> Option<String> {
     let s = s.trim().trim_end_matches('/');
@@ -337,6 +350,22 @@ pub fn install(s: &Arc<Shared>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_old_repository_name_moves_to_clipboard() {
+        assert_eq!(moved_to("grigals/paste-history"), Some("grigals/clipboard"));
+        assert_eq!(
+            moved_to("https://github.com/Grigals/Paste-History"),
+            Some("grigals/clipboard")
+        );
+    }
+
+    #[test]
+    fn other_repositories_stay_where_they_are() {
+        assert_eq!(moved_to("grigals/clipboard"), None);
+        assert_eq!(moved_to("someone/paste-history"), None);
+        assert_eq!(moved_to(""), None);
+    }
 
     #[test]
     fn only_real_repository_addresses_are_accepted() {
