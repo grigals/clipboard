@@ -230,7 +230,7 @@ struct Catcher {
     thread: u32,
 }
 
-static CATCHER: parking_lot::Mutex<Catcher> = parking_lot::const_mutex(Catcher {
+static CATCHER: parking_lot::Mutex<Catcher> = parking_lot::Mutex::new(Catcher {
     keys: Vec::new(),
     held: None,
     hwnd: 0,
