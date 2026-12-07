@@ -26,6 +26,18 @@ pub enum Page {
     About,
 }
 
+/// The widest the settings column grows; wider lines are hard to follow.
+const COLUMN_MAX: f32 = 820.0;
+/// Room kept free on the right for the scroll bar.
+const SCROLL_GAP: f32 = 18.0;
+
+/// Where the settings column starts and how wide it is, in `room`: as wide as it
+/// may be, and centred once the window is wider than that.
+fn column(room: f32) -> (f32, f32) {
+    let width = room.min(COLUMN_MAX);
+    (((room - width) / 2.0).floor().max(0.0), width)
+}
+
 /// The order all grigals apps share: General, Appearance, the app's own pages, Shortcuts,
 /// Backup and files, Updates, About.
 const PAGES: [(Page, char, &str, &str); 11] = [
@@ -348,18 +360,23 @@ impl Settings {
                 .id_salt(("settings", name))
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    ui.set_max_width((inner.width() - 18.0).min(820.0));
-                    ui.label(RichText::new(name).font(t::bold(p, 9.0)).color(p.text));
-                    if !about.is_empty() {
-                        t::dim(ui, p, about);
-                    }
-                    ui.add_space(8.0);
-                    if query.is_empty() {
-                        self.page_ui(ui, s, p, self.page);
-                    } else {
-                        self.results(ui, p);
-                    }
-                    ui.add_space(20.0);
+                    let (left, width) = column(inner.width() - SCROLL_GAP);
+                    let at = ui.cursor().min + vec2(left, 0.0);
+                    let col = Rect::from_min_max(at, pos2(at.x + width, ui.max_rect().bottom()));
+                    ui.scope_builder(UiBuilder::new().max_rect(col), |ui| {
+                        ui.set_max_width(width);
+                        ui.label(RichText::new(name).font(t::bold(p, 9.0)).color(p.text));
+                        if !about.is_empty() {
+                            t::dim(ui, p, about);
+                        }
+                        ui.add_space(8.0);
+                        if query.is_empty() {
+                            self.page_ui(ui, s, p, self.page);
+                        } else {
+                            self.results(ui, p);
+                        }
+                        ui.add_space(20.0);
+                    });
                 });
         });
         back
@@ -1733,6 +1750,16 @@ Windows build {build}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_narrow_window_uses_all_its_width() {
+        assert_eq!(column(600.0), (0.0, 600.0));
+    }
+
+    #[test]
+    fn a_wide_window_centres_the_settings() {
+        assert_eq!(column(1820.0), (500.0, COLUMN_MAX));
+    }
 
     #[test]
     fn pages_come_in_the_shared_order() {
