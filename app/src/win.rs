@@ -151,39 +151,211 @@ pub fn held_keys() -> Option<String> {
 }
 
 fn register_keys(hwnd: HWND, s: &Shared) {
-    // SAFETY: called on the thread that owns `hwnd`; no pointers are passed.
-    unsafe {
-        let c = s.cfg().shortcuts.clone();
-        let mut bad = vec![];
-        for (id, keys) in [
-            (1, c.popup),
-            (2, c.paste_plain),
-            (3, c.library),
-            (4, c.screenshot),
-        ] {
-            UnregisterHotKey(hwnd, id);
-            if keys.trim().is_empty() {
-                continue;
-            }
-            let ok = parse_keys(&keys)
-                .is_some_and(|(m, k)| RegisterHotKey(hwnd, id, m | MOD_NOREPEAT, k as u32) != 0);
-            if !ok {
-                bad.push(keys);
-            }
+    let c = s.cfg().shortcuts.clone();
+    let mut bad = vec![];
+    let mut taken = vec![];
+    let mut caught = vec![];
+    for (id, keys) in [
+        (1, c.popup),
+        (2, c.paste_plain),
+        (3, c.library),
+        (4, c.screenshot),
+    ] {
+        // SAFETY: called on the thread that owns `hwnd`; no pointers are passed.
+        unsafe { UnregisterHotKey(hwnd, id) };
+        if keys.trim().is_empty() {
+            continue;
         }
-        // Retry for as long as another program holds one of them.
+        let Some((mods, vk)) = parse_keys(&keys).filter(|k| !taken.contains(k)) else {
+            bad.push(keys);
+            continue;
+        };
+        taken.push((mods, vk));
+        // SAFETY: as above.
+        if unsafe { RegisterHotKey(hwnd, id, mods | MOD_NOREPEAT, vk as u32) } == 0 {
+            // Windows keeps keys such as Win+V for itself; the keyboard hook still gets them first.
+            let id = id as usize;
+            caught.push((Caught { id, mods, vk }, keys));
+        }
+    }
+    let (caught, names): (Vec<_>, Vec<_>) = caught.into_iter().unzip();
+    if !catch_keys(hwnd, caught) {
+        bad.extend(names);
+    }
+    // Retry for as long as one of them can't be set up.
+    // SAFETY: a timer on this thread's own window; no pointers.
+    unsafe {
         if bad.is_empty() {
             KillTimer(hwnd, 1);
         } else {
             SetTimer(hwnd, 1, 5000, None);
         }
-        let mut p = s.hotkey_problems.lock();
-        if *p != bad {
-            *p = bad;
-            drop(p);
-            s.repaint_all();
-        }
     }
+    let mut p = s.hotkey_problems.lock();
+    if *p != bad {
+        *p = bad;
+        drop(p);
+        s.repaint_all();
+    }
+}
+
+// ---------------------------------------------------------------- shortcuts Windows keeps
+
+/// A key code no keyboard has. Pressed between Win going down and up, it stops Windows
+/// taking the lone Win press as "open Start" (and a lone Alt as "open the menu bar").
+const MASK_KEY: u16 = 0xE8;
+
+/// A shortcut that `RegisterHotKey` can't have, caught by the keyboard hook instead.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Caught {
+    id: usize,
+    mods: u32,
+    vk: u16,
+}
+
+/// What the hook does with one key event.
+#[derive(PartialEq, Debug)]
+enum Verdict {
+    Pass,
+    Swallow,
+    Fire { id: usize, mask: bool },
+}
+
+struct Catcher {
+    keys: Vec<Caught>,
+    /// The caught key while it is down, so its repeats and release are swallowed too.
+    held: Option<u16>,
+    hwnd: isize,
+    /// The hook's thread, or 0 when no hook is set.
+    thread: u32,
+}
+
+static CATCHER: parking_lot::Mutex<Catcher> = parking_lot::const_mutex(Catcher {
+    keys: Vec::new(),
+    held: None,
+    hwnd: 0,
+    thread: 0,
+});
+
+/// Decides about `vk` going down or up while exactly `mods` are held.
+fn judge(keys: &[Caught], held: &mut Option<u16>, vk: u16, down: bool, mods: u32) -> Verdict {
+    if *held == Some(vk) {
+        if !down {
+            *held = None;
+        }
+        return Verdict::Swallow;
+    }
+    if !down {
+        return Verdict::Pass;
+    }
+    match keys.iter().find(|k| k.vk == vk && k.mods == mods) {
+        Some(k) => {
+            *held = Some(vk);
+            Verdict::Fire {
+                id: k.id,
+                mask: mods & (MOD_WIN | MOD_ALT) != 0,
+            }
+        }
+        None => Verdict::Pass,
+    }
+}
+
+fn mods_down() -> u32 {
+    // SAFETY: plain call without pointers.
+    let down = |vk: u16| unsafe { GetAsyncKeyState(vk as i32) } < 0;
+    [
+        (VK_CONTROL, MOD_CONTROL),
+        (VK_SHIFT, MOD_SHIFT),
+        (VK_MENU, MOD_ALT),
+        (VK_LWIN, MOD_WIN),
+        (VK_RWIN, MOD_WIN),
+    ]
+    .into_iter()
+    .filter(|&(vk, _)| down(vk))
+    .fold(0, |m, (_, f)| m | f)
+}
+
+unsafe extern "system" fn key_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    // SAFETY: for HC_ACTION, `lp` points to a key event that Windows keeps alive for this call.
+    unsafe {
+        if code == HC_ACTION as i32 {
+            let k = &*(lp as *const KBDLLHOOKSTRUCT);
+            // Typed keys only: the mask key and pasting come back through here too.
+            if k.flags & LLKHF_INJECTED == 0 {
+                let down = matches!(wp as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+                let (verdict, hwnd) = {
+                    let mut c = CATCHER.lock();
+                    let c = &mut *c;
+                    let v = judge(&c.keys, &mut c.held, k.vkCode as u16, down, mods_down());
+                    (v, c.hwnd)
+                };
+                match verdict {
+                    Verdict::Pass => {}
+                    Verdict::Swallow => return 1,
+                    Verdict::Fire { id, mask } => {
+                        if mask {
+                            let mut m = [key(MASK_KEY, false), key(MASK_KEY, true)];
+                            SendInput(2, m.as_mut_ptr(), std::mem::size_of::<INPUT>() as i32);
+                        }
+                        PostMessageW(h(hwnd), WM_HOTKEY, id, 0);
+                        return 1;
+                    }
+                }
+            }
+        }
+        CallNextHookEx(null_mut(), code, wp, lp)
+    }
+}
+
+/// Gives `keys` to the hook: it is set with the first and removed with the last.
+fn catch_keys(hwnd: HWND, keys: Vec<Caught>) -> bool {
+    let mut c = CATCHER.lock();
+    c.hwnd = hwnd as isize;
+    c.held = None;
+    if keys.is_empty() {
+        c.keys.clear();
+        if c.thread != 0 {
+            // SAFETY: plain call without pointers.
+            unsafe { PostThreadMessageW(c.thread, WM_QUIT, 0, 0) };
+            c.thread = 0;
+        }
+        return true;
+    }
+    c.keys = keys;
+    if c.thread != 0 {
+        return true;
+    }
+    drop(c);
+    let thread = start_hook();
+    let mut c = CATCHER.lock();
+    match thread {
+        Some(t) => c.thread = t,
+        None => c.keys.clear(),
+    }
+    thread.is_some()
+}
+
+/// The hook gets a thread of its own, so a slow clipboard read never holds up the keyboard
+/// (Windows also drops a hook that answers too slowly).
+fn start_hook() -> Option<u32> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        // SAFETY: `m` outlives the calls that fill it, and the hook is removed on the thread that set it.
+        unsafe {
+            let mut m: MSG = std::mem::zeroed();
+            // Makes the message queue now, so the quit message can't arrive before it exists.
+            PeekMessageW(&mut m, null_mut(), WM_USER, WM_USER, PM_NOREMOVE);
+            let hook =
+                SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_hook), GetModuleHandleW(null()), 0);
+            let _ = tx.send((!hook.is_null()).then(|| GetCurrentThreadId()));
+            if hook.is_null() {
+                return;
+            }
+            while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {}
+            UnhookWindowsHookEx(hook);
+        }
+    });
+    rx.recv().ok().flatten()
 }
 
 // ---------------------------------------------------------------- background window
@@ -316,6 +488,7 @@ unsafe extern "system" fn background_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 for id in 1..=4 {
                     UnregisterHotKey(hwnd, id);
                 }
+                catch_keys(hwnd, vec![]);
             }
             WM_SHOW => show_main(s, Goto::Library),
             WM_WTSSESSION_CHANGE if wp as u32 == WTS_SESSION_LOCK => {
@@ -1190,6 +1363,55 @@ mod tests {
         assert_eq!(parse_keys("Ctrl+"), None);
         assert_eq!(parse_keys("Ctrl+A+B"), None);
         assert_eq!(key_name(0x43).as_deref(), Some("C"));
+    }
+
+    const WIN_V: Caught = Caught {
+        id: 1,
+        mods: MOD_WIN,
+        vk: 0x56,
+    };
+
+    #[test]
+    fn a_caught_shortcut_fires_once_and_its_repeats_and_release_are_swallowed() {
+        let mut held = None;
+        let keys = [WIN_V];
+        let fire = Verdict::Fire { id: 1, mask: true };
+        assert_eq!(judge(&keys, &mut held, 0x56, true, MOD_WIN), fire);
+        assert_eq!(
+            judge(&keys, &mut held, 0x56, true, MOD_WIN),
+            Verdict::Swallow
+        );
+        assert_eq!(
+            judge(&keys, &mut held, 0x56, false, MOD_WIN),
+            Verdict::Swallow
+        );
+        assert_eq!(held, None);
+        assert_eq!(judge(&keys, &mut held, 0x56, true, MOD_WIN), fire);
+    }
+
+    #[test]
+    fn other_keys_and_other_modifiers_pass_through() {
+        let mut held = None;
+        let keys = [WIN_V];
+        assert_eq!(judge(&keys, &mut held, 0x56, true, 0), Verdict::Pass);
+        assert_eq!(
+            judge(&keys, &mut held, 0x56, true, MOD_WIN | MOD_SHIFT),
+            Verdict::Pass
+        );
+        assert_eq!(judge(&keys, &mut held, 0x43, true, MOD_WIN), Verdict::Pass);
+        assert_eq!(judge(&keys, &mut held, 0x56, false, MOD_WIN), Verdict::Pass);
+        assert_eq!(held, None);
+    }
+
+    #[test]
+    fn only_win_and_alt_shortcuts_need_the_mask_key() {
+        let keys = [Caught {
+            id: 2,
+            mods: MOD_CONTROL | MOD_SHIFT,
+            vk: 0x56,
+        }];
+        let v = judge(&keys, &mut None, 0x56, true, MOD_CONTROL | MOD_SHIFT);
+        assert_eq!(v, Verdict::Fire { id: 2, mask: false });
     }
 
     #[test]
