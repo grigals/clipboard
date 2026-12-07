@@ -770,7 +770,7 @@ fn monitor_at(p: POINT) -> (RECT, f32) {
     }
 }
 
-fn front(hwnd: HWND) {
+pub fn front(hwnd: HWND) {
     // SAFETY: `k` holds as many entries as the call is told.
     unsafe {
         if SetForegroundWindow(hwnd) == 0 {
@@ -1259,9 +1259,10 @@ pub fn reveal(path: &str) {
     };
 }
 
-/// The Windows snip overlay; the picture arrives through the clipboard.
+/// The screen snip with its magnifier; the picture arrives through the clipboard.
 pub fn snip() {
-    open("ms-screenclip:");
+    let Some(s) = SHARED.get() else { return };
+    crate::snip::start(s.hidden_hwnd.load(SeqCst), &s.cfg().appearance.accent);
 }
 
 // ---------------------------------------------------------------- registry

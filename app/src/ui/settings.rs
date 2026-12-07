@@ -403,7 +403,7 @@ impl Settings {
             ),
             (
                 "Screen snip",
-                "Pick a part of the screen; the picture becomes a clip",
+                "Drag over the screen with a pixel magnifier; the picture becomes a clip",
                 cfg.shortcuts.screenshot.clone(),
             ),
         ];

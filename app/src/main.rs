@@ -9,6 +9,7 @@ mod emoji_art;
 mod engine;
 #[cfg(feature = "installer")]
 mod install;
+mod snip;
 mod ui;
 mod win;
 
@@ -59,6 +60,8 @@ struct Args {
     install: bool,
     uninstall: bool,
     silent: bool,
+    /// Only the screen snip, for checking it.
+    snip: bool,
 }
 
 fn args() -> Args {
@@ -95,6 +98,7 @@ fn args() -> Args {
             "--install" => a.install = true,
             "--uninstall" => a.uninstall = true,
             "--silent" => a.silent = true,
+            "--snip" => a.snip = true,
             _ => {}
         }
     }
@@ -114,6 +118,9 @@ fn args() -> Args {
 fn main() {
     win::safe_loading();
     let a = args();
+    if a.snip {
+        return snip::alone();
+    }
     if let Some(out) = &a.bench {
         std::process::exit(if bench::run(out).is_ok() { 0 } else { 2 });
     }
