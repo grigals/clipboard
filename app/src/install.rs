@@ -1,11 +1,14 @@
-//! Installing and removing PasteHistory. The program is its own setup: no administrator needed,
+//! Installing and removing Clipboard. The program is its own setup: no administrator needed,
 //! everything goes into the person's own folders.
 
 use crate::win;
 use std::path::{Path, PathBuf};
 
-const UNINSTALL_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PasteHistory";
-const EXE: &str = "PasteHistory.exe";
+const UNINSTALL_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Clipboard";
+/// Where versions before the rename registered; removed so Installed apps lists one entry.
+const LEGACY_UNINSTALL_KEY: &str =
+    "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PasteHistory";
+const EXE: &str = "Clipboard.exe";
 /// Installed beside the program.
 const LICENCES: [(&str, &str); 2] = [
     ("LICENSE.txt", include_str!("../../LICENSE")),
@@ -23,9 +26,18 @@ pub struct Options {
 }
 
 pub fn install_dir() -> PathBuf {
-    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_else(|| ".".into()))
-        .join("Programs")
-        .join("PasteHistory")
+    let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_else(|| ".".into()));
+    install_dir_under(&local.join("Programs"))
+}
+
+// Keep upgrades in place, including subsequent updates after the executable was renamed.
+fn install_dir_under(programs: &Path) -> PathBuf {
+    let legacy = programs.join("PasteHistory");
+    if legacy.join("PasteHistory.exe").is_file() || legacy.join(EXE).is_file() {
+        legacy
+    } else {
+        programs.join("Clipboard")
+    }
 }
 
 fn folder(var: &str, rest: &str) -> PathBuf {
@@ -34,7 +46,7 @@ fn folder(var: &str, rest: &str) -> PathBuf {
 fn start_menu_link() -> PathBuf {
     folder(
         "APPDATA",
-        "Microsoft\\Windows\\Start Menu\\Programs\\PasteHistory.lnk",
+        "Microsoft\\Windows\\Start Menu\\Programs\\Clipboard.lnk",
     )
 }
 fn desktop_link() -> PathBuf {
@@ -47,12 +59,12 @@ fn desktop_link() -> PathBuf {
     moved
         .map(PathBuf::from)
         .unwrap_or_else(|| folder("USERPROFILE", "Desktop"))
-        .join("PasteHistory.lnk")
+        .join("Clipboard.lnk")
 }
 
 /// Was an earlier version installed here?
 pub fn installed() -> bool {
-    install_dir().join(EXE).exists()
+    install_dir().join(EXE).exists() || install_dir().join("PasteHistory.exe").is_file()
 }
 
 fn autostart_on() -> bool {
@@ -67,7 +79,9 @@ fn autostart_on() -> bool {
 /// What an update keeps: the choices made the first time.
 pub fn kept_options() -> Options {
     Options {
-        desktop: desktop_link().exists(),
+        desktop: desktop_link().exists()
+            || (install_dir().join("PasteHistory.exe").is_file()
+                && desktop_link().with_file_name("PasteHistory.lnk").exists()),
         autostart: autostart_on(),
         launch: true,
     }
@@ -81,8 +95,8 @@ pub fn copy_program(from: &Path, dir: &Path) -> Result<PathBuf, String> {
     if same {
         return Ok(to);
     }
-    let old = dir.join("PasteHistory.old.exe");
-    let new = dir.join("PasteHistory.new.exe");
+    let old = dir.join("Clipboard.old.exe");
+    let new = dir.join("Clipboard.new.exe");
     std::fs::copy(from, &new).map_err(|e| format!("Couldn't copy the program: {e}"))?;
     let _ = std::fs::remove_file(&old);
     if to.exists() {
@@ -128,10 +142,10 @@ fn register(exe: &Path) {
         .map(|p| p.display().to_string())
         .unwrap_or_default();
     for (n, v) in [
-        ("DisplayName", "PasteHistory".to_string()),
+        ("DisplayName", "Clipboard".to_string()),
         ("DisplayVersion", crate::engine::update::VERSION.to_string()),
         ("DisplayIcon", exe_s.clone()),
-        ("Publisher", "PasteHistory".to_string()),
+        ("Publisher", "Clipboard".to_string()),
         ("InstallLocation", dir),
         ("UninstallString", format!("\"{exe_s}\" --uninstall")),
         (
@@ -144,11 +158,12 @@ fn register(exe: &Path) {
     win::write_number(UNINSTALL_KEY, "NoModify", 1);
     win::write_number(UNINSTALL_KEY, "NoRepair", 1);
     win::write_number(UNINSTALL_KEY, "EstimatedSize", kb);
+    win::delete_key(LEGACY_UNINSTALL_KEY);
 }
 
 pub fn install(o: &Options) -> Result<PathBuf, String> {
     if !win::close_running() {
-        return Err("PasteHistory is still running. Close it and try again.".into());
+        return Err("Clipboard is still running. Close it and try again.".into());
     }
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     let exe = copy_program(&me, &install_dir())?;
@@ -168,6 +183,13 @@ pub fn install(o: &Options) -> Result<PathBuf, String> {
         remember_autostart();
     }
     register(&exe);
+    let legacy = install_dir().join("PasteHistory.exe");
+    if legacy.is_file() {
+        for link in [start_menu_link(), desktop_link()] {
+            let _ = std::fs::remove_file(link.with_file_name("PasteHistory.lnk"));
+        }
+        let _ = std::fs::remove_file(legacy);
+    }
     Ok(exe)
 }
 
@@ -185,7 +207,7 @@ pub fn launch(exe: &Path) {
     let _ = std::process::Command::new(exe).spawn();
 }
 
-/// Deletes only files PasteHistory itself made; the folders go only when that leaves them empty.
+/// Deletes only files Clipboard itself made; the folders go only when that leaves them empty.
 pub fn remove_data(dir: &Path) {
     for f in [
         "settings.json",
@@ -209,7 +231,9 @@ pub fn remove_data(dir: &Path) {
     if let Ok(list) = std::fs::read_dir(&up) {
         for e in list.flatten() {
             let n = e.file_name().to_string_lossy().to_string();
-            if n == "download.part" || (n.starts_with("PasteHistory-Setup-") && n.ends_with(".exe"))
+            if n == "download.part"
+                || ((n.starts_with("Clipboard-Setup-") || n.starts_with("PasteHistory-Setup-"))
+                    && n.ends_with(".exe"))
             {
                 let _ = std::fs::remove_file(e.path());
             }
@@ -221,12 +245,13 @@ pub fn remove_data(dir: &Path) {
 
 pub fn uninstall(delete_clips: bool) -> Result<(), String> {
     if !win::close_running() {
-        return Err("PasteHistory is still running. Close it and try again.".into());
+        return Err("Clipboard is still running. Close it and try again.".into());
     }
     let _ = std::fs::remove_file(start_menu_link());
     let _ = std::fs::remove_file(desktop_link());
     win::autostart(false);
     win::delete_key(UNINSTALL_KEY);
+    win::delete_key(LEGACY_UNINSTALL_KEY);
     if delete_clips {
         remove_data(&crate::engine::config::data_dir());
     }
@@ -262,6 +287,20 @@ pub fn remove_self() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upgrades_keep_the_original_install_folder() {
+        let root = std::env::temp_dir().join(format!("clipboard-upgrade-{}", std::process::id()));
+        let legacy = root.join("PasteHistory");
+        std::fs::create_dir_all(&legacy).unwrap();
+        assert_eq!(install_dir_under(&root), root.join("Clipboard"));
+        let old = legacy.join("PasteHistory.exe");
+        std::fs::write(&old, b"old").unwrap();
+        assert_eq!(install_dir_under(&root), legacy);
+        std::fs::rename(old, legacy.join(EXE)).unwrap();
+        assert_eq!(install_dir_under(&root), legacy);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn installing_replaces_and_removing_cleans_up() {

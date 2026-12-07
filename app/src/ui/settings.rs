@@ -33,7 +33,7 @@ const PAGES: [(Page, char, &str, &str); 11] = [
         Page::General,
         ic::SETTINGS,
         "General",
-        "How PasteHistory starts and behaves",
+        "How Clipboard starts and behaves",
     ),
     (
         Page::Appearance,
@@ -63,7 +63,7 @@ const PAGES: [(Page, char, &str, &str); 11] = [
         Page::Privacy,
         ic::SHIELD,
         "Privacy",
-        "What PasteHistory should never record",
+        "What Clipboard should never record",
     ),
     (
         Page::Lock,
@@ -394,7 +394,7 @@ impl Settings {
         for (i, (name, about, keys)) in rows.into_iter().enumerate() {
             let bad = problems.contains(&keys);
             let about = if bad {
-                "Another program uses these keys. PasteHistory takes over once they are free."
+                "Another program uses these keys. Clipboard takes over once they are free."
             } else {
                 about
             };
@@ -521,7 +521,7 @@ impl Settings {
     fn lock_page(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
         if s.locked() {
             t::card(ui, p, |ui| {
-                t::dim(ui, p, "Unlock PasteHistory to change these settings");
+                t::dim(ui, p, "Unlock Clipboard to change these settings");
             });
             return;
         }
@@ -563,7 +563,7 @@ impl Settings {
                  if it is copied or the disk is taken; anyone signed in as you can still read it"
             }
             Method::Password => {
-                "Encrypted with your own password. PasteHistory locks again when you choose below"
+                "Encrypted with your own password. Clipboard locks again when you choose below"
             }
         };
         t::card(ui, p, |ui| {
@@ -653,7 +653,7 @@ impl Settings {
             ui,
             s,
             p,
-            "Clear the history when PasteHistory quits",
+            "Clear the history when Clipboard quits",
             "Pinned clips and folders stay",
             |c| &mut c.privacy.clear_on_exit,
         );
@@ -702,7 +702,7 @@ impl Settings {
         t::dim(
             ui,
             p,
-            "Your clips stay on this computer. PasteHistory only goes online to look for updates, or when you press Translate.",
+            "Your clips stay on this computer. Clipboard only goes online to look for updates, or when you press Translate.",
         );
     }
 
@@ -730,7 +730,7 @@ impl Settings {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         let (a, b) = match &state {
                             UpdateState::Idle => (
-                                format!("PasteHistory {}", update::VERSION),
+                                format!("Clipboard {}", update::VERSION),
                                 last_check(cfg.updates.last_check),
                             ),
                             UpdateState::Checking => {
@@ -738,7 +738,7 @@ impl Settings {
                             }
                             UpdateState::UpToDate => (
                                 "You have the newest version".into(),
-                                format!("PasteHistory {}", update::VERSION),
+                                format!("Clipboard {}", update::VERSION),
                             ),
                             UpdateState::Available(r) => (
                                 format!("Version {} is available", r.version),
@@ -754,7 +754,7 @@ impl Settings {
                             ),
                             UpdateState::Ready(r, _) => (
                                 format!("Version {} is ready", r.version),
-                                "PasteHistory closes and opens again; your clips stay".into(),
+                                "Clipboard closes and opens again; your clips stay".into(),
                             ),
                             UpdateState::Failed(e) => ("That didn't work".into(), e.clone()),
                         };
@@ -964,7 +964,7 @@ fn general(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
         s,
         p,
         "Start with Windows",
-        "PasteHistory waits in the tray, ready for your shortcut",
+        "Clipboard waits in the tray, ready for your shortcut",
         |c| &mut c.general.start_with_windows,
     ) && !s.demo
     {
@@ -983,7 +983,7 @@ fn general(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
         s,
         p,
         "Keep running in the tray when closed",
-        "Off: the close button quits PasteHistory",
+        "Off: the close button quits Clipboard",
         |c| &mut c.general.close_to_tray,
     );
     t::row(
@@ -1117,7 +1117,7 @@ fn lock_again(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
         ui,
         s,
         p,
-        "When PasteHistory restarts",
+        "When Clipboard restarts",
         "Off: remembered until you sign out of Windows or restart the PC",
         |c| &mut c.lock.on_restart,
     );
@@ -1529,7 +1529,7 @@ fn data(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
                 let s = s.clone();
                 std::thread::spawn(move || {
                     let Some(path) =
-                        win::pick_file(true, "PasteHistory backup", "PasteHistory backup", "json")
+                        win::pick_file(true, "Clipboard backup", "Clipboard backup", "json")
                     else {
                         return;
                     };
@@ -1556,8 +1556,7 @@ fn data(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
             if t::button(ui, p, Some(ic::OPEN), "Restore", Look::Quiet).clicked() && !s.demo {
                 let s = s.clone();
                 std::thread::spawn(move || {
-                    let Some(path) = win::pick_file(false, "", "PasteHistory backup", "json")
-                    else {
+                    let Some(path) = win::pick_file(false, "", "Clipboard backup", "json") else {
                         return;
                     };
                     let r = std::fs::read_to_string(&path)
@@ -1602,7 +1601,7 @@ fn about_page(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
             ui.vertical(|ui| {
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new("PasteHistory")
+                    RichText::new("Clipboard")
                         .font(t::bold(p, 8.0))
                         .color(p.text),
                 );
@@ -1648,7 +1647,7 @@ fn about_page(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
         ui,
         p,
         "Third-party licences",
-        "The open-source parts PasteHistory is built with",
+        "The open-source parts Clipboard is built with",
         |ui| {
             if t::button(ui, p, Some(ic::OPEN), "Open", Look::Quiet).clicked() {
                 open_beside_exe(THIRD_PARTY);
@@ -1722,7 +1721,7 @@ fn open_beside_exe(f: Shipped) {
 
 fn report_details(build: u32) -> String {
     format!(
-        "PasteHistory {}
+        "Clipboard {}
 Windows build {build}
 {}
 ",

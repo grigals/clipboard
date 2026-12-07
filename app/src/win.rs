@@ -25,8 +25,8 @@ use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 pub const CLASS: &str = "PasteHistory.Background";
-pub const POPUP_TITLE: &str = "PasteHistory Popup";
-pub const MENU_TITLE: &str = "PasteHistory Menu";
+pub const POPUP_TITLE: &str = "Clipboard Popup";
+pub const MENU_TITLE: &str = "Clipboard Menu";
 
 pub const WM_REKEY: u32 = WM_APP + 1;
 pub const WM_SHOW: u32 = WM_APP + 2;
@@ -201,7 +201,7 @@ fn tray(hwnd: HWND, action: NOTIFY_ICON_MESSAGE) {
         if d.hIcon.is_null() {
             d.hIcon = LoadIconW(null_mut(), IDI_APPLICATION);
         }
-        for (i, c) in "PasteHistory".encode_utf16().enumerate() {
+        for (i, c) in "Clipboard".encode_utf16().enumerate() {
             d.szTip[i] = c;
         }
         Shell_NotifyIconW(action, &d);
@@ -388,7 +388,7 @@ pub fn start(s: Arc<Shared>) {
         let hwnd = CreateWindowExW(
             WS_EX_TOOLWINDOW,
             class.as_ptr(),
-            w("PasteHistory Background").as_ptr(),
+            w("Clipboard Background").as_ptr(),
             WS_POPUP,
             0,
             0,
@@ -419,7 +419,7 @@ pub fn start(s: Arc<Shared>) {
     });
 }
 
-/// True when this is the only PasteHistory; otherwise the other one is asked to show itself.
+/// True when this is the only Clipboard; otherwise the other one is asked to show itself.
 pub fn only_one() -> bool {
     // SAFETY: the strings and `pid` outlive the calls; a missing window is checked for.
     unsafe {
@@ -440,7 +440,7 @@ pub fn only_one() -> bool {
 }
 
 #[cfg(feature = "installer")]
-/// Asks a running PasteHistory to close and waits for it.
+/// Asks a running Clipboard to close and waits for it.
 pub fn close_running() -> bool {
     // A copy that has only just started holds the mutex before its window exists, so wait a little for it.
     let until = Instant::now() + Duration::from_secs(10);
@@ -592,7 +592,7 @@ pub fn show_popup(s: &Shared) {
     // SAFETY: a window of this program, and pointers only to locals.
     unsafe {
         let fg = GetForegroundWindow();
-        // Opened over PasteHistory itself there is nothing to paste into; the clip is only copied.
+        // Opened over Clipboard itself there is nothing to paste into; the clip is only copied.
         s.target_hwnd.store(
             if fg.is_null() || is_own(fg) {
                 0
@@ -1075,7 +1075,7 @@ const SESSION: &str = "Software\\PasteHistory\\Session";
 const REMEMBERED: &str = "Key";
 
 /// Keeps the clip key (already locked with the Windows account) until this Windows
-/// session ends, so restarting PasteHistory doesn't ask for the password.
+/// session ends, so restarting Clipboard doesn't ask for the password.
 pub fn remember_key(sealed: &[u8]) {
     let hex: String = sealed.iter().map(|b| format!("{b:02x}")).collect();
     // SAFETY: the strings end with NUL and outlive the calls; the key is closed again.

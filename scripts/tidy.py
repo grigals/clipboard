@@ -48,7 +48,7 @@ def stale_incremental():
         for d in inc.iterdir():
             if not d.is_dir():
                 continue
-            crate = d.name.rsplit("-", 1)[0]  # "PasteHistory-08kdqmh0yn503"
+            crate = d.name.rsplit("-", 1)[0]  # "Clipboard-08kdqmh0yn503"
             newest.setdefault(crate, []).append(d)
         for dirs in newest.values():
             dirs.sort(key=lambda d: d.stat().st_mtime)

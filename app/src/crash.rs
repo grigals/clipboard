@@ -48,10 +48,7 @@ pub fn watch() {
 
 fn report(place: &str, what: &str) -> String {
     let what: String = what.chars().take(MAX_MESSAGE).collect();
-    format!(
-        "PasteHistory {}\n{place}\n{what}\n",
-        env!("CARGO_PKG_VERSION")
-    )
+    format!("Clipboard {}\n{place}\n{what}\n", env!("CARGO_PKG_VERSION"))
 }
 
 fn write(dir: &Path, text: &str, at: SystemTime) -> std::io::Result<()> {

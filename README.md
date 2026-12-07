@@ -11,9 +11,9 @@
 
 <div align="center">
 
-<img src="app/assets/icon.png" width="96" alt="PasteHistory icon">
+<img src="app/assets/icon.png" width="96" alt="Clipboard icon">
 
-# PasteHistory
+# Clipboard
 
 **Everything you copied, one shortcut away.**
 
@@ -23,11 +23,11 @@ A fast, modern clipboard manager for Windows, written in Rust.
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-5B8CFF)
 ![Rust](https://img.shields.io/badge/Rust-2024-B06BFF)
 
-<img src="docs/demo.gif" alt="Ctrl+Shift+V opens PasteHistory, typing report finds a clip, and Enter pastes it into a message">
+<img src="docs/demo.gif" alt="Ctrl+Shift+V opens Clipboard, typing report finds a clip, and Enter pastes it into a message">
 
 <details><summary>Dark theme</summary>
 
-<img src="docs/demo-dark.gif" alt="Ctrl+Shift+V opens PasteHistory, typing report finds a clip, and Enter pastes it into a message">
+<img src="docs/demo-dark.gif" alt="Ctrl+Shift+V opens Clipboard, typing report finds a clip, and Enter pastes it into a message">
 
 </details>
 
@@ -67,7 +67,7 @@ A fast, modern clipboard manager for Windows, written in Rust.
 
 Type `:` in the popup's search box, or press `Tab` until the Emoji list opens, to search every emoji by name or keyword. Arrow keys move around the grid, `Enter` pastes, `Ctrl+Enter` only copies, and `Ctrl+T` changes the skin tone. Recently used emoji come first, except in incognito.
 
-While PasteHistory runs, `Ctrl+Shift+V` opens it in every program, including those that use these keys for plain-text paste. Choose other keys in Settings › Shortcuts.
+While Clipboard runs, `Ctrl+Shift+V` opens it in every program, including those that use these keys for plain-text paste. Choose other keys in Settings › Shortcuts.
 
 ## A library for everything
 
@@ -116,9 +116,9 @@ Drag a category or folder in the side list, or right-click it to move or hide it
 - **Excluded programs** – choose programs that are never recorded.
 - **Limits** – set how many clips to keep and for how long, or clear the history on exit.
 
-If PasteHistory ever crashes, it writes a short report to `%APPDATA%\PasteHistory\crashes`. Reports stay on your PC; the newest five are kept for at most 30 days.
+If Clipboard ever crashes, it writes a short report to `%APPDATA%\PasteHistory\crashes`. Reports stay on your PC; the newest five are kept for at most 30 days.
 
-PasteHistory goes online only to look for updates, which you can turn off, or when you press Translate, which opens Google Translate in your browser with that text. The history is stored **unencrypted** in your Windows profile; see [SECURITY.md](SECURITY.md).
+Clipboard goes online only to look for updates, which you can turn off, or when you press Translate, which opens Google Translate in your browser with that text. The history is stored **unencrypted** in your Windows profile; see [SECURITY.md](SECURITY.md).
 
 ## Make it yours
 
@@ -138,10 +138,19 @@ Settings apply at once. They also live in `%APPDATA%\PasteHistory\settings.json`
 
 Releases offer two downloads:
 
-- **Setup** – `PasteHistory-Setup-x.y.z.exe` installs for you only, without an administrator. Remove it in Windows Settings › Apps.
-- **Portable** – unzip `PasteHistory-Portable-x.y.z.zip` and run it; clips and settings stay in that folder.
+- **Setup** – `Clipboard-Setup-x.y.z.exe` installs for you only, without an administrator. Remove it in Windows Settings › Apps.
+- **Portable** – unzip `Clipboard-Portable-x.y.z.zip` and run it; clips and settings stay in that folder.
 
 The setup isn't signed yet, so Windows SmartScreen may ask for confirmation the first time.
+
+### Coming from PasteHistory
+
+Clipboard was called PasteHistory up to version 0.3.1. Your history and settings carry over:
+
+- **Setup** – run the new setup, or let the built-in update do it. It upgrades the existing copy in its folder, replaces `PasteHistory.exe` and its shortcuts with `Clipboard.exe`, and keeps your desktop shortcut and autostart choices. Windows Settings › Apps then lists one entry, Clipboard.
+- **Portable** – unzip the new version into the same folder, delete `PasteHistory.exe`, and run `Clipboard.exe`.
+
+The data folder keeps its old name, `%APPDATA%\PasteHistory`, so nothing has to be moved.
 
 ## Build
 
@@ -154,7 +163,7 @@ cargo build --release --locked
 
 Without the Visual C++ tools, the self-contained `x86_64-pc-windows-gnu` toolchain works together with `app/tools/importlib` in place of `dlltool` (`-Cdlltool=…`).
 
-Add `--no-default-features` to leave the setup out. `PasteHistory.exe --bench results.txt` measures loading and searching with 20,000 invented clips.
+Add `--no-default-features` to leave the setup out. `Clipboard.exe --bench results.txt` measures loading and searching with 20,000 invented clips.
 
 <details>
 <summary>Pictures and releases</summary>
@@ -171,9 +180,9 @@ Bug reports and ideas are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Pleas
 
 ## Disclaimer
 
-PasteHistory is provided **as is**, without warranty of any kind, and you use it at your own risk. A clipboard history can contain passwords and other private data; you decide what is recorded and who can use your PC. The authors aren't liable for lost, exposed or damaged data. The full terms are in the [licence](LICENSE).
+Clipboard is provided **as is**, without warranty of any kind, and you use it at your own risk. A clipboard history can contain passwords and other private data; you decide what is recorded and who can use your PC. The authors aren't liable for lost, exposed or damaged data. The full terms are in the [licence](LICENSE).
 
-PasteHistory isn't affiliated with or endorsed by Microsoft, Google or any other company. Product names belong to their owners.
+Clipboard isn't affiliated with or endorsed by Microsoft, Google or any other company. Product names belong to their owners.
 
 ## Licence
 

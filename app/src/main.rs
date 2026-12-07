@@ -1,4 +1,4 @@
-//! PasteHistory, a clipboard manager for Windows: the options, the windows and the main loop.
+//! Clipboard, a clipboard manager for Windows: the options, the windows and the main loop.
 
 #![windows_subsystem = "windows"]
 
@@ -170,9 +170,9 @@ fn run(a: Args) -> eframe::Result {
     let size = [size[0] * scale, size[1] * scale];
     let mut vb = ViewportBuilder::default()
         .with_title(if setup {
-            "PasteHistory Setup"
+            "Clipboard Setup"
         } else {
-            "PasteHistory"
+            "Clipboard"
         })
         .with_inner_size(size)
         .with_decorations(false)
@@ -203,7 +203,7 @@ fn run(a: Args) -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "PasteHistory",
+        "Clipboard",
         options,
         Box::new(move |cc| {
             ui::fonts(&cc.egui_ctx);
@@ -386,7 +386,7 @@ impl App {
             }
             lib.show_dialog(&s, &a.dialog);
         } else {
-            let main = win::own_window("PasteHistory");
+            let main = win::own_window("Clipboard");
             s.main_hwnd.store(main, SeqCst);
             if start_hidden {
                 win::cloak(main, true);
@@ -426,7 +426,7 @@ impl App {
         let s = &self.s;
         if !s.demo {
             for (slot, title) in [
-                (&s.main_hwnd, "PasteHistory"),
+                (&s.main_hwnd, "Clipboard"),
                 (&s.popup_hwnd, win::POPUP_TITLE),
                 (&s.menu_hwnd, win::MENU_TITLE),
             ] {

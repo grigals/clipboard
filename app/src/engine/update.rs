@@ -84,7 +84,7 @@ fn agent() -> ureq::Agent {
 fn get(url: &str) -> Result<String, String> {
     let r = agent()
         .get(url)
-        .header("User-Agent", "PasteHistory")
+        .header("User-Agent", "Clipboard")
         .header("Accept", "application/vnd.github+json")
         .call();
     match r {
@@ -198,7 +198,7 @@ pub fn check(s: &Arc<Shared>, by_hand: bool) {
         match r {
             Ok(Some(rel)) => {
                 if !by_hand {
-                    s.toast(format!("PasteHistory {} is available", rel.version));
+                    s.toast(format!("Clipboard {} is available", rel.version));
                 }
                 set(&s, UpdateState::Available(rel));
             }
@@ -238,7 +238,8 @@ pub fn sha256_of(path: &Path) -> std::io::Result<String> {
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
-const NOT_HOME: &str = "Only PasteHistory's own releases install automatically. Download this one from GitHub instead.";
+const NOT_HOME: &str =
+    "Only Clipboard's own releases install automatically. Download this one from GitHub instead.";
 
 pub fn download(s: &Arc<Shared>) {
     let rel = match &*s.update.lock() {
@@ -267,7 +268,7 @@ fn fetch(s: &Arc<Shared>, rel: &Release) -> Result<PathBuf, String> {
     let part = dir.join("download.part");
     let r = agent()
         .get(&rel.url)
-        .header("User-Agent", "PasteHistory")
+        .header("User-Agent", "Clipboard")
         .call()
         .map_err(|e| format!("The download failed ({e})"))?;
     let mut body = r.into_body().into_reader().take(300 << 20);
@@ -298,7 +299,7 @@ fn fetch(s: &Arc<Shared>, rel: &Release) -> Result<PathBuf, String> {
         let _ = std::fs::remove_file(&part);
         return Err("The download didn't match its checksum and was thrown away".into());
     }
-    let exe = dir.join(format!("PasteHistory-Setup-{}.exe", rel.version));
+    let exe = dir.join(format!("Clipboard-Setup-{}.exe", rel.version));
     std::fs::rename(&part, &exe).map_err(|e| e.to_string())?;
     Ok(exe)
 }
@@ -381,7 +382,7 @@ mod tests {
     fn release(tag: &str, pre: bool, url: &str) -> String {
         let d = "a".repeat(64);
         format!(
-            r#"{{"tag_name":"{tag}","draft":false,"prerelease":{pre},"body":"notes","assets":[{{"name":"PasteHistory-Setup-{tag}.exe","browser_download_url":"{url}","size":5,"digest":"sha256:{d}"}}]}}"#
+            r#"{{"tag_name":"{tag}","draft":false,"prerelease":{pre},"body":"notes","assets":[{{"name":"Clipboard-Setup-{tag}.exe","browser_download_url":"{url}","size":5,"digest":"sha256:{d}"}}]}}"#
         )
     }
 

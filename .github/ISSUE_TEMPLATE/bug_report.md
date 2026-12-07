@@ -6,7 +6,7 @@ labels: bug
 
 <!-- Please don't include your own clips, backups or screenshots of your history. Use invented text. -->
 
-**Windows and PasteHistory version**
+**Windows and Clipboard version**
 
 **What I did**
 

@@ -380,7 +380,7 @@ impl Store {
         cost: Cost,
     ) -> Result<(), String> {
         if self.locked() {
-            return Err("Unlock PasteHistory first".into());
+            return Err("Unlock Clipboard first".into());
         }
         let key = match method {
             Method::Off => None,
@@ -528,7 +528,7 @@ impl Store {
 
     fn check_open(&self) -> R<()> {
         if self.locked() {
-            return Err(Error("PasteHistory is locked".into()));
+            return Err(Error("Clipboard is locked".into()));
         }
         Ok(())
     }
@@ -836,7 +836,7 @@ impl Store {
 
     pub fn import(&self, json: &str) -> Result<usize, String> {
         let b: Backup = serde_json::from_str(json)
-            .map_err(|_| "That file isn't a PasteHistory backup".to_string())?;
+            .map_err(|_| "That file isn't a Clipboard backup".to_string())?;
         if b.format != "pastehistory-backup-1" {
             return Err("That backup comes from a newer version".into());
         }
