@@ -1116,7 +1116,7 @@ pub fn logo(ui: &Ui, r: Rect) {
 const MARK_PX: u32 = 256;
 
 fn mark_texture(ctx: &egui::Context) -> TextureHandle {
-    let id = Id::new("app-mark");
+    let id = Id::unique("app-mark");
     if let Some(tex) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
         return tex;
     }
