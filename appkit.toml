@@ -6,7 +6,7 @@ name = "Clipboard"
 crate = "paste-history"
 exe = "Clipboard.exe"
 installed_exe = "Clipboard.exe"
-repo = "grigals/paste-history"
+repo = "grigals/clipboard"
 
 [check]
 feature_sets = ["", "--no-default-features"]
