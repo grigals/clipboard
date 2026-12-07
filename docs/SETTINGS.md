@@ -1,6 +1,6 @@
 # Shared settings
 
-One page order and one set of words for the settings in Swiftfind, PasteHistory and NetScan, so the three apps read the same. This is a draft kept in PasteHistory until a shared repository exists; change it here first, then in the apps.
+One page order and one set of words for the settings in Swiftfind, Clipboard and NetScan, so the three apps read the same. This is a draft kept in Clipboard until a shared repository exists; change it here first, then in the apps.
 
 ## Window
 

@@ -39,7 +39,7 @@ pub fn run(out: &Path) -> Result<(), String> {
         })
         .map_err(|e| e.to_string())?;
     let mut text = format!(
-        "PasteHistory {}, {CLIPS} clips, best and worst of {RUNS}\n",
+        "Clipboard {}, {CLIPS} clips, best and worst of {RUNS}\n",
         env!("CARGO_PKG_VERSION")
     );
     let s = Shared::new(Config::default(), store, true);

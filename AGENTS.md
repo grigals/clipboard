@@ -43,7 +43,7 @@ Details: standards/testing.md.
 
 ## This repository
 
-- Crate in `app/`, binary `PasteHistory.exe`. `main.rs` parses flags; `engine/` holds clips, settings, store (SQLite), vault (encryption), clipboard watcher and updater, with no egui; `ui/` draws the library, popup, settings, setup and tray menu; `win.rs` holds Win32 calls.
+- Crate in `app/`, binary `Clipboard.exe`. `main.rs` parses flags; `engine/` holds clips, settings, store (SQLite), vault (encryption), clipboard watcher and updater, with no egui; `ui/` draws the library, popup, settings, setup and tray menu; `win.rs` holds Win32 calls.
 - Checks: `python ../app-standards/scripts/appkit.py check` (default features, and `--no-default-features`, the portable build without the installer).
 - Unsafe code is allowed only in `win.rs`, `install.rs`, `emoji_art.rs` and `engine/{sql,vault,clipboard}.rs`.
 - `--demo` (and every `--screenshot`) uses invented clips in memory: the real `clips.db` is never opened or saved. Never commit or attach a real clip history; it can hold passwords.

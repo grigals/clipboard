@@ -97,7 +97,7 @@ impl Library {
         ui.painter().text(
             pos2(rect.left() + 47.0, bar.center().y),
             Align2::LEFT_CENTER,
-            "PasteHistory",
+            "Clipboard",
             t::bold(p, 0.5),
             p.text,
         );
@@ -367,18 +367,43 @@ impl Library {
         let mut top = inner.top();
         for (text, page) in problems
             .first()
-            .map(|k| (format!("{k} is in use by another program. PasteHistory takes it over once it is free."), Page::Shortcuts))
+            .map(|k| {
+                (
+                    format!(
+                        "{k} is in use by another program. Clipboard takes it over once it is free."
+                    ),
+                    Page::Shortcuts,
+                )
+            })
             .into_iter()
             .chain(broken.map(|e| (format!("The settings file has a mistake: {e}"), Page::Data)))
         {
-            let g = ui.painter().layout(text, t::body(p, -1.5), p.text, inner.width() - 46.0);
+            let g = ui
+                .painter()
+                .layout(text, t::body(p, -1.5), p.text, inner.width() - 46.0);
             let h = g.size().y + 18.0;
             let b = Rect::from_min_size(pos2(inner.left(), top), vec2(inner.width(), h));
-            ui.painter().rect(b, 10.0, t::alpha(p.warn, 30), Stroke::new(1.0, t::alpha(p.warn, 90)), StrokeKind::Inside);
-            t::icon_at(ui, pos2(b.left() + 18.0, b.center().y), ic::WARN, 14.0, p.warn);
-            ui.painter().galley(pos2(b.left() + 36.0, b.top() + 9.0), g, p.text);
+            ui.painter().rect(
+                b,
+                10.0,
+                t::alpha(p.warn, 30),
+                Stroke::new(1.0, t::alpha(p.warn, 90)),
+                StrokeKind::Inside,
+            );
+            t::icon_at(
+                ui,
+                pos2(b.left() + 18.0, b.center().y),
+                ic::WARN,
+                14.0,
+                p.warn,
+            );
+            ui.painter()
+                .galley(pos2(b.left() + 36.0, b.top() + 9.0), g, p.text);
             let resp = ui.interact(b, Id::unique(("notice", top as i32)), Sense::click());
-            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            if resp
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
                 self.settings = Some(Settings::at(page));
             }
             top = b.bottom() + 8.0;
@@ -418,7 +443,7 @@ impl Library {
                                     text: "New clip".into(),
                                     ..Default::default()
                                 },
-                                "PasteHistory",
+                                "Clipboard",
                             )?;
                             if let Filter::Folder(f) = self.filter {
                                 st.set_folder(id, Some(f))?;
@@ -691,7 +716,7 @@ impl Library {
                                 text,
                                 ..Default::default()
                             },
-                            "PasteHistory",
+                            "Clipboard",
                         )
                     });
                     self.multi.clear();

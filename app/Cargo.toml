@@ -9,7 +9,7 @@ readme = "../README.md"
 publish = false
 
 [[bin]]
-name = "PasteHistory"
+name = "Clipboard"
 path = "src/main.rs"
 
 [features]

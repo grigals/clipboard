@@ -92,7 +92,7 @@ impl Menu {
                 }));
             }
             ui.add_space(4.0);
-            if t::nav(ui, p, ic::POWER, "Quit PasteHistory", None, false, None).clicked() {
+            if t::nav(ui, p, ic::POWER, "Quit Clipboard", None, false, None).clicked() {
                 let s = s.clone();
                 go = Some(Box::new(move || win::quit(&s)));
             }

@@ -2,7 +2,7 @@
 //!
 //! The clip key seals each clip's words, pictures and program name with XChaCha20-Poly1305.
 //! It is locked either with the Windows account (DPAPI, so no password is asked) or with a
-//! password stretched by Argon2id. While PasteHistory is locked the clip key isn't in memory.
+//! password stretched by Argon2id. While Clipboard is locked the clip key isn't in memory.
 
 use argon2::{Algorithm, Argon2, Params, Version};
 use chacha20poly1305::aead::Aead;
