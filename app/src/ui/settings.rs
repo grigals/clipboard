@@ -386,7 +386,7 @@ impl Settings {
             ),
             (
                 "Screen snip",
-                "Pick a part of the screen; the picture becomes a clip",
+                "Drag over the screen with a pixel magnifier; the picture becomes a clip",
                 cfg.shortcuts.screenshot.clone(),
             ),
         ];
@@ -455,6 +455,8 @@ impl Settings {
             if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                 self.recording = None;
                 win::post(s, win::WM_REKEY);
+            } else if let Some(k) = win::recorded_keys() {
+                set = Some((i, k));
             } else if ui.input(|i| i.viewport().focused.unwrap_or(false))
                 && let Some(k) = win::held_keys()
             {
