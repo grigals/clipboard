@@ -295,6 +295,20 @@ pub fn write(owner: HWND, c: &Content, plain: bool) -> bool {
     )
 }
 
+/// Puts a new picture, such as a screen snip, on the clipboard. Unlike `write` it isn't
+/// marked as our own, so the history keeps it.
+pub fn write_picture(owner: HWND, png: &[u8]) -> bool {
+    let dib = to_dib(png);
+    let Some(_open) = Open::new(owner) else {
+        return false;
+    };
+    // SAFETY: the clipboard is open.
+    unsafe { EmptyClipboard() };
+    let a = put(format_id("PNG"), png);
+    let b = dib.is_some_and(|d| put(CF_DIB as u32, &d));
+    a || b
+}
+
 /// The text on the clipboard right now.
 pub fn current_text(owner: HWND) -> Option<String> {
     let _open = Open::new(owner)?;

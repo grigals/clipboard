@@ -14,7 +14,7 @@ import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-EXE = ROOT / "app" / "target" / "release" / "PasteHistory.exe"
+EXE = ROOT / "app" / "target" / "release" / "Clipboard.exe"
 DOCS = ROOT / "docs"
 FONTS = pathlib.Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
 tmp = pathlib.Path(tempfile.mkdtemp())

@@ -115,12 +115,12 @@ fn version_info() -> Vec<u8> {
     .collect();
     let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
     let strings: Vec<Vec<u8>> = [
-        ("CompanyName", "PasteHistory"),
-        ("FileDescription", "PasteHistory"),
+        ("CompanyName", "Clipboard"),
+        ("FileDescription", "Clipboard"),
         ("FileVersion", version.as_str()),
-        ("InternalName", "PasteHistory"),
-        ("OriginalFilename", "PasteHistory.exe"),
-        ("ProductName", "PasteHistory"),
+        ("InternalName", "Clipboard"),
+        ("OriginalFilename", "Clipboard.exe"),
+        ("ProductName", "Clipboard"),
         ("ProductVersion", version.as_str()),
     ]
     .iter()

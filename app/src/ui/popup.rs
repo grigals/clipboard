@@ -77,11 +77,16 @@ impl Popup {
             ctx.memory_mut(|m| m.request_focus(id_q));
             s.used_now();
         }
+        let pinned = s.popup_pinned.load(SeqCst);
         if !s.demo && s.popup_open.load(SeqCst) {
             ctx.request_repaint_after_secs(0.15);
+            // Pinned, clips go to whichever program was used last.
+            if pinned && let Some(w) = win::other_in_front() {
+                s.target_hwnd.store(w, SeqCst);
+            }
             match win::in_front(s.popup_hwnd.load(SeqCst)) {
                 Some(true) => self.had_focus = true,
-                Some(false) if self.had_focus => {
+                Some(false) if self.had_focus && !pinned => {
                     win::hide_popup(s, false);
                     return;
                 }
@@ -184,6 +189,9 @@ impl Popup {
             self.scroll = true;
             self.emoji.reset();
         }
+        // Before Ctrl+P below, which would also match it.
+        let mut pin_now =
+            ctx.input_mut(|i| i.consume_key(Modifiers::CTRL | Modifiers::SHIFT, Key::P));
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             if self.q.is_empty() {
                 win::hide_popup(s, true);
@@ -198,7 +206,7 @@ impl Popup {
             .update(s, &self.q, self.filter, cfg.popup.pinned_first);
         let n = self.list.len();
         if step != 0 && n > 0 {
-            self.sel = (self.sel as i64 + step).clamp(0, n as i64 - 1) as usize;
+            self.sel = moved(self.sel, step, n);
             self.scroll = true;
         }
         self.sel = self.sel.min(n.saturating_sub(1));
@@ -260,7 +268,7 @@ impl Popup {
                         "Search your clips, or type : for emoji"
                     },
                     Some(ic::SEARCH),
-                    top.width() - 72.0,
+                    top.width() - 3.0 * HEAD_BUTTON,
                     id_q,
                 );
                 if r.changed() {
@@ -286,8 +294,17 @@ impl Popup {
                     win::hide_popup(s, false);
                     win::show_main(s, Goto::Library);
                 }
+                let tip = pin_tip(pinned);
+                let ink = if pinned { p.accent } else { p.dim };
+                let pin = t::icon_button_bare(ui, p, ic::PIN, tip, ink).on_hover_text(tip);
+                if pin.clicked() {
+                    pin_now = true;
+                }
             },
         );
+        if pin_now {
+            s.popup_pinned.store(!pinned, SeqCst);
+        }
         let chips = Rect::from_min_size(
             pos2(area.left(), top.bottom() + 10.0),
             vec2(area.width(), 30.0),
@@ -518,7 +535,7 @@ impl Popup {
             Some(Act::Use(id, plain, paste)) => {
                 let plain = plain != cfg.popup.plain_by_default;
                 let paste = paste && cfg.popup.paste_on_select;
-                if !paste {
+                if !paste && !pinned {
                     win::hide_popup(s, true);
                 }
                 win::use_clips(s, &[id], plain, paste);
@@ -545,7 +562,7 @@ impl Popup {
                 if !cfg.privacy.incognito {
                     s.change_cfg(|c| em::remember(&mut c.emoji.recent, &text));
                 }
-                if !paste {
+                if !paste && !pinned {
                     win::hide_popup(s, true);
                 }
                 win::use_text(s, text, paste);
@@ -648,6 +665,16 @@ impl Popup {
     }
 }
 
+/// The row a key moves to. Up on the first row goes round to the last, so the
+/// bottom of a long list is one key away; other steps stop at the ends.
+fn moved(sel: usize, step: i64, n: usize) -> usize {
+    let last = n.saturating_sub(1);
+    if sel == 0 && step == -1 {
+        return last;
+    }
+    (sel as i64 + step).clamp(0, last as i64) as usize
+}
+
 #[derive(Clone, Copy)]
 pub struct RowLook {
     pub compact: bool,
@@ -717,6 +744,18 @@ pub fn clip_row(
     );
 }
 
+/// Room for each button beside the search box: the button and the gap before it.
+const HEAD_BUTTON: f32 = 36.0;
+
+/// What the pin button does, with its key.
+fn pin_tip(pinned: bool) -> &'static str {
+    if pinned {
+        "Let Clipboard close when you leave it (Ctrl+Shift+P)"
+    } else {
+        "Keep Clipboard open while you use other windows (Ctrl+Shift+P)"
+    }
+}
+
 /// The keys the footer names, for clips and for emoji.
 const CLIP_KEYS: [(&str, &str); 5] = [
     ("Enter", "Paste"),
@@ -768,4 +807,32 @@ fn footer(
             });
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::moved;
+
+    #[test]
+    fn up_on_the_first_row_goes_to_the_last() {
+        assert_eq!(moved(0, -1, 40), 39);
+    }
+
+    #[test]
+    fn up_and_down_move_one_row_inside_the_list() {
+        assert_eq!((moved(5, -1, 40), moved(5, 1, 40)), (4, 6));
+    }
+
+    #[test]
+    fn page_keys_and_down_stop_at_the_ends() {
+        assert_eq!(
+            (moved(0, -7, 40), moved(39, 1, 40), moved(36, 7, 40)),
+            (0, 39, 39)
+        );
+    }
+
+    #[test]
+    fn a_single_row_stays_put() {
+        assert_eq!(moved(0, -1, 1), 0);
+    }
 }

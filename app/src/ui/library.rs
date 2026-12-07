@@ -10,9 +10,10 @@ use crate::ui::settings::{Page, Settings};
 use crate::ui::{self as t, COLORS, Look, Pal, Pictures, ic};
 use crate::win;
 use egui::{
-    Align, Align2, Color32, Id, Key, Layout, Modifiers, Rect, RichText, Sense, Stroke, StrokeKind,
-    Ui, UiBuilder, pos2, vec2,
+    Align, Align2, Color32, ColorImage, Id, Key, Layout, Modifiers, Rect, RichText, Sense, Stroke,
+    StrokeKind, TextureFilter, TextureHandle, TextureOptions, Ui, UiBuilder, pos2, vec2,
 };
+use image::{RgbaImage, imageops};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -97,7 +98,7 @@ impl Library {
         ui.painter().text(
             pos2(rect.left() + 47.0, bar.center().y),
             Align2::LEFT_CENTER,
-            "PasteHistory",
+            "Clipboard",
             t::bold(p, 0.5),
             p.text,
         );
@@ -367,18 +368,43 @@ impl Library {
         let mut top = inner.top();
         for (text, page) in problems
             .first()
-            .map(|k| (format!("{k} is in use by another program. PasteHistory takes it over once it is free."), Page::Shortcuts))
+            .map(|k| {
+                (
+                    format!(
+                        "{k} is in use by another program. Clipboard takes it over once it is free."
+                    ),
+                    Page::Shortcuts,
+                )
+            })
             .into_iter()
             .chain(broken.map(|e| (format!("The settings file has a mistake: {e}"), Page::Data)))
         {
-            let g = ui.painter().layout(text, t::body(p, -1.5), p.text, inner.width() - 46.0);
+            let g = ui
+                .painter()
+                .layout(text, t::body(p, -1.5), p.text, inner.width() - 46.0);
             let h = g.size().y + 18.0;
             let b = Rect::from_min_size(pos2(inner.left(), top), vec2(inner.width(), h));
-            ui.painter().rect(b, 10.0, t::alpha(p.warn, 30), Stroke::new(1.0, t::alpha(p.warn, 90)), StrokeKind::Inside);
-            t::icon_at(ui, pos2(b.left() + 18.0, b.center().y), ic::WARN, 14.0, p.warn);
-            ui.painter().galley(pos2(b.left() + 36.0, b.top() + 9.0), g, p.text);
+            ui.painter().rect(
+                b,
+                10.0,
+                t::alpha(p.warn, 30),
+                Stroke::new(1.0, t::alpha(p.warn, 90)),
+                StrokeKind::Inside,
+            );
+            t::icon_at(
+                ui,
+                pos2(b.left() + 18.0, b.center().y),
+                ic::WARN,
+                14.0,
+                p.warn,
+            );
+            ui.painter()
+                .galley(pos2(b.left() + 36.0, b.top() + 9.0), g, p.text);
             let resp = ui.interact(b, Id::unique(("notice", top as i32)), Sense::click());
-            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            if resp
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
                 self.settings = Some(Settings::at(page));
             }
             top = b.bottom() + 8.0;
@@ -418,7 +444,7 @@ impl Library {
                                     text: "New clip".into(),
                                     ..Default::default()
                                 },
-                                "PasteHistory",
+                                "Clipboard",
                             )?;
                             if let Filter::Folder(f) = self.filter {
                                 st.set_folder(id, Some(f))?;
@@ -691,7 +717,7 @@ impl Library {
                                 text,
                                 ..Default::default()
                             },
-                            "PasteHistory",
+                            "Clipboard",
                         )
                     });
                     self.multi.clear();
@@ -1079,41 +1105,66 @@ fn save_picture(s: Arc<Shared>, id: i64) {
     });
 }
 
-/// The app's mark, a clipboard; the same shapes as assets/icon.svg and icon-small.svg.
+/// The app's mark, painted from assets/icon.png so it always matches the Windows icon.
 pub fn logo(ui: &Ui, r: Rect) {
-    const BOX: f32 = 96.0;
-    const SMALL: f32 = 32.0;
-    const PURPLE: Color32 = Color32::from_rgb(0x8B, 0x5C, 0xF6);
-    let k = r.width() / BOX;
-    let small = r.width() <= SMALL;
-    // Thicker lines stay clear at small sizes.
-    let thick = if small { 1.25 } else { 1.0 };
-    let white = |w: f32| Stroke::new(w * thick * k, Color32::WHITE);
-    let place = |x: f32, y: f32, w: f32, h: f32| {
-        Rect::from_min_size(r.min + vec2(x, y) * k, vec2(w, h) * k)
-    };
-    let paint = ui.painter();
-    paint.rect_filled(r, 22.0 * k, PURPLE);
-    paint.rect_stroke(
-        place(26.0, 24.0, 44.0, 54.0),
-        7.0 * k,
-        white(6.0),
-        StrokeKind::Middle,
-    );
-    paint.rect_filled(place(37.0, 16.0, 22.0, 14.0), 4.0 * k, Color32::WHITE);
-    let lines: &[(f32, f32)] = if small {
-        &[(46.0, 60.0)]
-    } else {
-        &[(46.0, 60.0), (59.0, 53.0)]
-    };
-    for &(y, end) in lines {
-        let (a, b) = (r.min + vec2(36.0, y) * k, r.min + vec2(end, y) * k);
-        paint.line_segment([a, b], white(5.0));
-        for at in [a, b] {
-            paint.circle_filled(at, 2.5 * thick * k, Color32::WHITE);
-        }
+    let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    let tex = mark_texture(ui.ctx());
+    ui.painter().image(tex.id(), r, uv, Color32::WHITE);
+}
+
+/// Side of the texture the mark is kept at; mipmaps take it down to title-bar size.
+const MARK_PX: u32 = 256;
+
+fn mark_texture(ctx: &egui::Context) -> TextureHandle {
+    let id = Id::unique("app-mark");
+    if let Some(tex) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
+        return tex;
     }
-    paint.circle_filled(r.min + vec2(80.0, 16.0) * k, 5.0 * k, Color32::WHITE);
+    let img = mark_image(MARK_PX);
+    let size = [img.width() as usize, img.height() as usize];
+    let pixels = ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+    let options = TextureOptions {
+        mipmap_mode: Some(TextureFilter::Linear),
+        ..TextureOptions::LINEAR
+    };
+    let tex = ctx.load_texture("app-mark", pixels, options);
+    ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
+    tex
+}
+
+/// The icon cropped to its artwork and centred in a square, so the mark fills
+/// the space it is given the way the old drawn mark did.
+fn mark_image(side: u32) -> RgbaImage {
+    let Ok(icon) = image::load_from_memory(include_bytes!("../../assets/icon.png")) else {
+        return RgbaImage::new(side, side);
+    };
+    let icon = icon.to_rgba8();
+    let Some((x, y, w, h)) = opaque_bounds(&icon) else {
+        return RgbaImage::new(side, side);
+    };
+    let art = imageops::crop_imm(&icon, x, y, w, h).to_image();
+    let full = w.max(h);
+    let mut square = RgbaImage::new(full, full);
+    imageops::overlay(
+        &mut square,
+        &art,
+        i64::from((full - w) / 2),
+        i64::from((full - h) / 2),
+    );
+    imageops::resize(&square, side, side, imageops::FilterType::Lanczos3)
+}
+
+/// The smallest box holding every pixel that isn't fully transparent.
+fn opaque_bounds(img: &RgbaImage) -> Option<(u32, u32, u32, u32)> {
+    let seen = img.enumerate_pixels().filter(|(_, _, p)| p[3] > 0);
+    let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+    for (x, y, _) in seen {
+        (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+    }
+    if x0 > x1 {
+        return None;
+    }
+    Some((x0, y0, x1 - x0 + 1, y1 - y0 + 1))
 }
 
 pub fn toast(ui: &Ui, s: &Arc<Shared>, p: &Pal, rect: Rect) {
@@ -1160,5 +1211,33 @@ impl Library {
 
     pub fn open(&mut self, f: Filter) {
         self.filter = f;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_mark_is_the_new_icon_artwork() {
+        let mark = mark_image(MARK_PX);
+        // Between the two lines the new icon shows light paper; the old mark was purple there.
+        let paper = mark.get_pixel(MARK_PX / 2, MARK_PX * 58 / 100);
+        assert!(
+            paper[3] == 255 && paper[0] > 200 && paper[1] > 200,
+            "{paper:?}"
+        );
+    }
+
+    #[test]
+    fn the_mark_fills_its_square_from_top_to_bottom() {
+        let mark = mark_image(MARK_PX);
+        let (_, y, _, h) = opaque_bounds(&mark).expect("the mark has pixels");
+        assert!(y <= 1 && h >= MARK_PX - 2, "top {y}, height {h}");
+    }
+
+    #[test]
+    fn transparent_pictures_have_no_bounds() {
+        assert_eq!(opaque_bounds(&RgbaImage::new(4, 4)), None);
     }
 }

@@ -2,11 +2,11 @@
 standards = "v1.0.1"
 
 [app]
-name = "PasteHistory"
+name = "Clipboard"
 crate = "paste-history"
-exe = "PasteHistory.exe"
-installed_exe = "PasteHistory.exe"
-repo = "grigals/paste-history"
+exe = "Clipboard.exe"
+installed_exe = "Clipboard.exe"
+repo = "grigals/clipboard"
 
 [check]
 feature_sets = ["", "--no-default-features"]
@@ -18,7 +18,7 @@ extra_files = ["LICENSE", "THIRD-PARTY-LICENSES.txt"]
 portable_zip = true
 
 [install]
-expect = ["PasteHistory.exe", "LICENSE.txt", "THIRD-PARTY-LICENSES.txt"]
+expect = ["Clipboard.exe", "LICENSE.txt", "THIRD-PARTY-LICENSES.txt"]
 
 [probe]
 args = ["--demo"]

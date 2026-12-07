@@ -25,8 +25,8 @@ use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 pub const CLASS: &str = "PasteHistory.Background";
-pub const POPUP_TITLE: &str = "PasteHistory Popup";
-pub const MENU_TITLE: &str = "PasteHistory Menu";
+pub const POPUP_TITLE: &str = "Clipboard Popup";
+pub const MENU_TITLE: &str = "Clipboard Menu";
 
 pub const WM_REKEY: u32 = WM_APP + 1;
 pub const WM_SHOW: u32 = WM_APP + 2;
@@ -129,25 +129,38 @@ pub fn parse_keys(s: &str) -> Option<(u32, u16)> {
 
 /// The shortcut being held down right now, for the recorder in Settings.
 pub fn held_keys() -> Option<String> {
+    // Keys Windows keeps, such as Win+V, never reach the window: the hook took them.
+    if let Some((mods, vk)) = CATCHER.lock().recorded.take() {
+        return keys_text(mods, vk);
+    }
     // SAFETY: plain call without pointers.
     let down = |vk: u16| unsafe { GetAsyncKeyState(vk as i32) } < 0;
-    let mut parts = vec![];
-    for (name, vks) in [
-        ("Ctrl", [VK_CONTROL, VK_CONTROL]),
-        ("Shift", [VK_SHIFT, VK_SHIFT]),
-        ("Alt", [VK_MENU, VK_MENU]),
-        ("Win", [VK_LWIN, VK_RWIN]),
-    ] {
-        if vks.iter().any(|&v| down(v)) {
-            parts.push(name.to_string());
-        }
-    }
-    let key = (0x20u16..=0xDF)
-        .filter(|&v| v != VK_LWIN && v != VK_RWIN && down(v))
-        .find_map(key_name)?;
-    parts.push(key);
+    let key = (0x20u16..=0xDF).find(|&v| !is_modifier(v) && down(v) && key_name(v).is_some())?;
+    keys_text(mods_down(), key)
+}
+
+/// Modifiers and a key as "Ctrl+Shift+Alt+Win+V", when they make a usable shortcut.
+fn keys_text(mods: u32, vk: u16) -> Option<String> {
+    let mut parts: Vec<String> = [
+        (MOD_CONTROL, "Ctrl"),
+        (MOD_SHIFT, "Shift"),
+        (MOD_ALT, "Alt"),
+        (MOD_WIN, "Win"),
+    ]
+    .into_iter()
+    .filter(|&(m, _)| mods & m != 0)
+    .map(|(_, name)| name.to_string())
+    .collect();
+    parts.push(key_name(vk)?);
     let s = parts.join("+");
     parse_keys(&s).map(|_| s)
+}
+
+fn is_modifier(vk: u16) -> bool {
+    matches!(
+        vk,
+        VK_SHIFT | VK_CONTROL | VK_MENU | VK_LWIN | VK_RWIN | VK_LSHIFT..=VK_RMENU
+    )
 }
 
 fn register_keys(hwnd: HWND, s: &Shared) {
@@ -218,7 +231,14 @@ struct Caught {
 enum Verdict {
     Pass,
     Swallow,
-    Fire { id: usize, mask: bool },
+    Fire {
+        id: usize,
+        mask: bool,
+    },
+    /// Taken for the shortcut recorder in Settings.
+    Record {
+        mask: bool,
+    },
 }
 
 struct Catcher {
@@ -228,6 +248,9 @@ struct Catcher {
     hwnd: isize,
     /// The hook's thread, or 0 when no hook is set.
     thread: u32,
+    /// Settings is recording a shortcut: the hook takes the next Win or Alt shortcut for it.
+    recording: bool,
+    recorded: Option<(u32, u16)>,
 }
 
 static CATCHER: parking_lot::Mutex<Catcher> = parking_lot::Mutex::new(Catcher {
@@ -235,6 +258,8 @@ static CATCHER: parking_lot::Mutex<Catcher> = parking_lot::Mutex::new(Catcher {
     held: None,
     hwnd: 0,
     thread: 0,
+    recording: false,
+    recorded: None,
 });
 
 /// Decides about `vk` going down or up while exactly `mods` are held.
@@ -260,6 +285,24 @@ fn judge(keys: &[Caught], held: &mut Option<u16>, vk: u16, down: bool, mods: u32
     }
 }
 
+/// Decides about a key while a shortcut is being recorded. Win and Alt shortcuts are taken
+/// here, because Windows acts on some of them (Win+V opens its own clipboard) and moves
+/// the focus away before Settings could read them; the rest Settings reads itself.
+fn judge_recording(held: &mut Option<u16>, vk: u16, down: bool, mods: u32) -> Verdict {
+    if *held == Some(vk) {
+        if !down {
+            *held = None;
+        }
+        return Verdict::Swallow;
+    }
+    let shortcut = mods & (MOD_WIN | MOD_ALT) != 0 && !is_modifier(vk) && key_name(vk).is_some();
+    if !down || !shortcut {
+        return Verdict::Pass;
+    }
+    *held = Some(vk);
+    Verdict::Record { mask: true }
+}
+
 fn mods_down() -> u32 {
     // SAFETY: plain call without pointers.
     let down = |vk: u16| unsafe { GetAsyncKeyState(vk as i32) } < 0;
@@ -283,20 +326,35 @@ unsafe extern "system" fn key_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT
             // Typed keys only: the mask key and pasting come back through here too.
             if k.flags & LLKHF_INJECTED == 0 {
                 let down = matches!(wp as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+                let (vk, mods) = (k.vkCode as u16, mods_down());
                 let (verdict, hwnd) = {
                     let mut c = CATCHER.lock();
                     let c = &mut *c;
-                    let v = judge(&c.keys, &mut c.held, k.vkCode as u16, down, mods_down());
+                    let v = if c.recording {
+                        judge_recording(&mut c.held, vk, down, mods)
+                    } else {
+                        judge(&c.keys, &mut c.held, vk, down, mods)
+                    };
+                    if let Verdict::Record { .. } = v {
+                        c.recorded = Some((mods, vk));
+                    }
                     (v, c.hwnd)
+                };
+                let mask = |on: bool| {
+                    if on {
+                        let mut m = [key(MASK_KEY, false), key(MASK_KEY, true)];
+                        SendInput(2, m.as_mut_ptr(), std::mem::size_of::<INPUT>() as i32);
+                    }
                 };
                 match verdict {
                     Verdict::Pass => {}
                     Verdict::Swallow => return 1,
-                    Verdict::Fire { id, mask } => {
-                        if mask {
-                            let mut m = [key(MASK_KEY, false), key(MASK_KEY, true)];
-                            SendInput(2, m.as_mut_ptr(), std::mem::size_of::<INPUT>() as i32);
-                        }
+                    Verdict::Record { mask: on } => {
+                        mask(on);
+                        return 1;
+                    }
+                    Verdict::Fire { id, mask: on } => {
+                        mask(on);
                         PostMessageW(h(hwnd), WM_HOTKEY, id, 0);
                         return 1;
                     }
@@ -309,10 +367,21 @@ unsafe extern "system" fn key_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT
 
 /// Gives `keys` to the hook: it is set with the first and removed with the last.
 fn catch_keys(hwnd: HWND, keys: Vec<Caught>) -> bool {
+    set_hook(hwnd, keys, false)
+}
+
+/// Keeps the hook while Settings records a shortcut, so keys Windows keeps can be recorded.
+fn record_keys(hwnd: HWND) -> bool {
+    set_hook(hwnd, vec![], true)
+}
+
+fn set_hook(hwnd: HWND, keys: Vec<Caught>, recording: bool) -> bool {
     let mut c = CATCHER.lock();
     c.hwnd = hwnd as isize;
     c.held = None;
-    if keys.is_empty() {
+    c.recording = recording;
+    c.recorded = None;
+    if keys.is_empty() && !recording {
         c.keys.clear();
         if c.thread != 0 {
             // SAFETY: plain call without pointers.
@@ -330,7 +399,10 @@ fn catch_keys(hwnd: HWND, keys: Vec<Caught>) -> bool {
     let mut c = CATCHER.lock();
     match thread {
         Some(t) => c.thread = t,
-        None => c.keys.clear(),
+        None => {
+            c.keys.clear();
+            c.recording = false;
+        }
     }
     thread.is_some()
 }
@@ -373,7 +445,7 @@ fn tray(hwnd: HWND, action: NOTIFY_ICON_MESSAGE) {
         if d.hIcon.is_null() {
             d.hIcon = LoadIconW(null_mut(), IDI_APPLICATION);
         }
-        for (i, c) in "PasteHistory".encode_utf16().enumerate() {
+        for (i, c) in "Clipboard".encode_utf16().enumerate() {
             d.szTip[i] = c;
         }
         Shell_NotifyIconW(action, &d);
@@ -488,7 +560,7 @@ unsafe extern "system" fn background_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 for id in 1..=4 {
                     UnregisterHotKey(hwnd, id);
                 }
-                catch_keys(hwnd, vec![]);
+                record_keys(hwnd);
             }
             WM_SHOW => show_main(s, Goto::Library),
             WM_WTSSESSION_CHANGE if wp as u32 == WTS_SESSION_LOCK => {
@@ -561,7 +633,7 @@ pub fn start(s: Arc<Shared>) {
         let hwnd = CreateWindowExW(
             WS_EX_TOOLWINDOW,
             class.as_ptr(),
-            w("PasteHistory Background").as_ptr(),
+            w("Clipboard Background").as_ptr(),
             WS_POPUP,
             0,
             0,
@@ -592,7 +664,7 @@ pub fn start(s: Arc<Shared>) {
     });
 }
 
-/// True when this is the only PasteHistory; otherwise the other one is asked to show itself.
+/// True when this is the only Clipboard; otherwise the other one is asked to show itself.
 pub fn only_one() -> bool {
     // SAFETY: the strings and `pid` outlive the calls; a missing window is checked for.
     unsafe {
@@ -613,7 +685,7 @@ pub fn only_one() -> bool {
 }
 
 #[cfg(feature = "installer")]
-/// Asks a running PasteHistory to close and waits for it.
+/// Asks a running Clipboard to close and waits for it.
 pub fn close_running() -> bool {
     // A copy that has only just started holds the mutex before its window exists, so wait a little for it.
     let until = Instant::now() + Duration::from_secs(10);
@@ -698,7 +770,7 @@ fn monitor_at(p: POINT) -> (RECT, f32) {
     }
 }
 
-fn front(hwnd: HWND) {
+pub fn front(hwnd: HWND) {
     // SAFETY: `k` holds as many entries as the call is told.
     unsafe {
         if SetForegroundWindow(hwnd) == 0 {
@@ -724,6 +796,13 @@ pub fn in_front(hwnd: isize) -> Option<bool> {
     // SAFETY: plain call without pointers.
     let f = unsafe { GetForegroundWindow() };
     (!f.is_null()).then_some(f as isize == hwnd)
+}
+
+/// The window in front, if it belongs to another program.
+pub fn other_in_front() -> Option<isize> {
+    // SAFETY: plain call without pointers.
+    let f = unsafe { GetForegroundWindow() };
+    (!f.is_null() && !is_own(f)).then_some(f as isize)
 }
 
 pub fn popup_size(c: &Config) -> (f32, f32) {
@@ -765,7 +844,7 @@ pub fn show_popup(s: &Shared) {
     // SAFETY: a window of this program, and pointers only to locals.
     unsafe {
         let fg = GetForegroundWindow();
-        // Opened over PasteHistory itself there is nothing to paste into; the clip is only copied.
+        // Opened over Clipboard itself there is nothing to paste into; the clip is only copied.
         s.target_hwnd.store(
             if fg.is_null() || is_own(fg) {
                 0
@@ -821,6 +900,8 @@ pub fn hide_popup(s: &Shared, back: bool) {
     if hwnd == 0 || !s.popup_open.swap(false, SeqCst) {
         return;
     }
+    // A pin holds this opening only; the next one closes as usual.
+    s.popup_pinned.store(false, SeqCst);
     // SAFETY: a window of this program, and `r` outlives the call that fills it.
     unsafe {
         if s.cfg().popup.place == Place::Last {
@@ -1112,7 +1193,8 @@ fn deliver(
         return;
     }
     let target = s.target_hwnd.load(SeqCst);
-    if paste {
+    // A pinned popup stays in sight; the paste still goes to the window in use.
+    if paste && !s.popup_pinned.load(SeqCst) {
         hide_popup(s, true);
     }
     let s = s.clone();
@@ -1177,9 +1259,10 @@ pub fn reveal(path: &str) {
     };
 }
 
-/// The Windows snip overlay; the picture arrives through the clipboard.
+/// The screen snip with its magnifier; the picture arrives through the clipboard.
 pub fn snip() {
-    open("ms-screenclip:");
+    let Some(s) = SHARED.get() else { return };
+    crate::snip::start(s.hidden_hwnd.load(SeqCst), &s.cfg().appearance.accent);
 }
 
 // ---------------------------------------------------------------- registry
@@ -1248,7 +1331,7 @@ const SESSION: &str = "Software\\PasteHistory\\Session";
 const REMEMBERED: &str = "Key";
 
 /// Keeps the clip key (already locked with the Windows account) until this Windows
-/// session ends, so restarting PasteHistory doesn't ask for the password.
+/// session ends, so restarting Clipboard doesn't ask for the password.
 pub fn remember_key(sealed: &[u8]) {
     let hex: String = sealed.iter().map(|b| format!("{b:02x}")).collect();
     // SAFETY: the strings end with NUL and outlive the calls; the key is closed again.
@@ -1401,6 +1484,48 @@ mod tests {
         assert_eq!(judge(&keys, &mut held, 0x43, true, MOD_WIN), Verdict::Pass);
         assert_eq!(judge(&keys, &mut held, 0x56, false, MOD_WIN), Verdict::Pass);
         assert_eq!(held, None);
+    }
+
+    #[test]
+    fn win_v_is_taken_for_the_recorder_with_its_repeats_and_release() {
+        let mut held = None;
+        let take = Verdict::Record { mask: true };
+        assert_eq!(judge_recording(&mut held, 0x56, true, MOD_WIN), take);
+        assert_eq!(
+            judge_recording(&mut held, 0x56, true, MOD_WIN),
+            Verdict::Swallow
+        );
+        assert_eq!(
+            judge_recording(&mut held, 0x56, false, MOD_WIN),
+            Verdict::Swallow
+        );
+        assert_eq!(held, None);
+        assert_eq!(keys_text(MOD_WIN, 0x56).as_deref(), Some("Win+V"));
+    }
+
+    #[test]
+    fn the_recorder_leaves_modifiers_and_plain_keys_to_settings() {
+        let mut held = None;
+        for (vk, mods) in [
+            (VK_LWIN, MOD_WIN),
+            (VK_LMENU, MOD_ALT),
+            (0x56, 0),
+            (0x56, MOD_CONTROL | MOD_SHIFT),
+            (VK_ESCAPE, 0),
+        ] {
+            assert_eq!(judge_recording(&mut held, vk, true, mods), Verdict::Pass);
+        }
+        assert_eq!(held, None);
+    }
+
+    #[test]
+    fn recorded_keys_are_written_in_a_fixed_order() {
+        let all = MOD_WIN | MOD_ALT | MOD_SHIFT | MOD_CONTROL;
+        assert_eq!(
+            keys_text(all, 0x7B).as_deref(),
+            Some("Ctrl+Shift+Alt+Win+F12")
+        );
+        assert_eq!(keys_text(MOD_SHIFT, 0x56), None);
     }
 
     #[test]

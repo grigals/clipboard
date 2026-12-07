@@ -1,6 +1,6 @@
-Third-party software in PasteHistory
+Third-party software in Clipboard
 
-PasteHistory is built with the packages below. Each stays under its own licence.
+Clipboard is built with the packages below. Each stays under its own licence.
 
 accesskit 0.25.2  (MIT OR Apache-2.0)  https://github.com/AccessKit/accesskit
 accesskit_consumer 0.39.2  (MIT OR Apache-2.0)  https://github.com/AccessKit/accesskit
@@ -225,7 +225,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-PasteHistory also contains parts of the Rust standard library (MIT OR Apache-2.0, The Rust Project Developers).
+Clipboard also contains parts of the Rust standard library (MIT OR Apache-2.0, The Rust Project Developers).
 
 ==============================================================================
 Used by: adler2 2.0.1

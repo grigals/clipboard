@@ -60,7 +60,7 @@ impl Setup {
         let pal = Pal::new(&cfg, dark, self.demo || crate::win::can_glass());
         if self.styled != Some(pal) {
             t::style(&ctx, &pal);
-            let hw = crate::win::own_window("PasteHistory Setup");
+            let hw = crate::win::own_window("Clipboard Setup");
             if !self.demo {
                 crate::win::glass(hw, Glass::Acrylic, pal.dark);
             }
@@ -82,9 +82,9 @@ impl Setup {
                     ui.add_space(4.0);
                     ui.spacing_mut().item_spacing.y = 2.0;
                     let head = match (self.remove, self.update) {
-                        (true, _) => "Remove PasteHistory",
-                        (_, true) => "Update PasteHistory",
-                        _ => "Install PasteHistory",
+                        (true, _) => "Remove Clipboard",
+                        (_, true) => "Update Clipboard",
+                        _ => "Install Clipboard",
                     };
                     ui.label(RichText::new(head).font(t::bold(p, 9.0)).color(p.text));
                     t::dim(ui, p, format!("Version {}", crate::engine::update::VERSION));
@@ -125,8 +125,8 @@ impl Setup {
                             t::toggle(ui, p, &mut self.opts.desktop, "Shortcut on the desktop");
                         });
                     }
-                    t::row(ui, p, "Open PasteHistory when done", "", |ui| {
-                        t::toggle(ui, p, &mut self.opts.launch, "Open PasteHistory when done");
+                    t::row(ui, p, "Open Clipboard when done", "", |ui| {
+                        t::toggle(ui, p, &mut self.opts.launch, "Open Clipboard when done");
                     });
                     ui.add_space(4.0);
                     t::dim(ui, p, "Installs for you only; no administrator needed.");
@@ -155,9 +155,9 @@ impl Setup {
                     ic::CHECK,
                     p.ok,
                     if self.remove {
-                        "PasteHistory was removed"
+                        "Clipboard was removed"
                     } else {
-                        "PasteHistory is ready"
+                        "Clipboard is ready"
                     },
                     if self.remove {
                         ""

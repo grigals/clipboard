@@ -4,7 +4,7 @@ Bug reports, ideas and pull requests are welcome.
 
 ## Reporting a bug
 
-Open an issue with your Windows version, the PasteHistory version (Settings › About), what you did, what you expected and what happened.
+Open an issue with your Windows version, the Clipboard version (Settings › About), what you did, what you expected and what happened.
 
 **Never attach your own clips.** `clips.db`, backups, and screenshots of your history can hold passwords and private messages. Reproduce the problem with invented text. Security problems go through [SECURITY.md](SECURITY.md), not a public issue.
 

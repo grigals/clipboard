@@ -1341,7 +1341,7 @@ pub fn lock_screen(ui: &mut Ui, s: &Shared, p: &Pal, r: Rect, password: &mut Str
     ui.painter().text(
         c - vec2(0.0, 56.0),
         Align2::CENTER_CENTER,
-        "PasteHistory is locked",
+        "Clipboard is locked",
         bold(p, 3.0),
         p.text,
     );
