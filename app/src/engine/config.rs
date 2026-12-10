@@ -50,6 +50,8 @@ pub struct Shortcuts {
     pub library: String,
     /// Starts the Windows screen snip.
     pub screenshot: String,
+    /// Opens the popup on its emoji list, in place of Windows' own emoji panel.
+    pub emoji: String,
 }
 impl Default for Shortcuts {
     fn default() -> Self {
@@ -58,6 +60,7 @@ impl Default for Shortcuts {
             paste_plain: String::new(),
             library: String::new(),
             screenshot: String::new(),
+            emoji: "Win+.".into(),
         }
     }
 }

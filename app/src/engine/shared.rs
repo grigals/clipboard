@@ -41,6 +41,8 @@ pub struct Shared {
     /// Pinned with its button, the popup stays open while other windows are used.
     pub popup_pinned: AtomicBool,
     pub popup_gen: AtomicU64,
+    /// The popup opens next on its emoji list.
+    pub popup_emoji: AtomicBool,
     pub menu_open: AtomicBool,
     pub menu_gen: AtomicU64,
     /// Asks the main window to show a page.
@@ -90,6 +92,7 @@ impl Shared {
             popup_open: AtomicBool::new(false),
             popup_pinned: AtomicBool::new(false),
             popup_gen: AtomicU64::new(0),
+            popup_emoji: AtomicBool::new(false),
             menu_open: AtomicBool::new(false),
             menu_gen: AtomicU64::new(0),
             goto: Mutex::new(None),

@@ -68,7 +68,11 @@ impl Popup {
         if opened != self.opened {
             self.opened = opened;
             self.q.clear();
-            self.filter = Filter::All;
+            self.filter = if s.popup_emoji.swap(false, SeqCst) {
+                Filter::Emoji
+            } else {
+                Filter::All
+            };
             self.sel = 0;
             self.had_focus = false;
             self.scroll = true;
