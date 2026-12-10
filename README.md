@@ -65,7 +65,7 @@ A fast, modern clipboard manager for Windows, written in Rust.
 
 ### Emoji
 
-Type `:` in Clipboard's search box, or press `Tab` until the Emoji list opens, to search every emoji by name or keyword. Arrow keys move around the grid, `Enter` pastes, `Ctrl+Enter` only copies, and `Ctrl+T` changes the skin tone. Recently used emoji come first, except in incognito.
+Press `Win+.` anywhere to open Clipboard on its Emoji list, in place of Windows' own emoji panel. Or type `:` in Clipboard's search box, or press `Tab` until the Emoji list opens, to search every emoji by name or keyword. Arrow keys move around the grid, `Enter` pastes, `Ctrl+Enter` only copies, and `Ctrl+T` changes the skin tone. Recently used emoji come first, except in incognito.
 
 While Clipboard runs, `Ctrl+Shift+V` opens it in every program, including those that use these keys for plain-text paste. Choose other keys in Settings › Shortcuts; keys Windows keeps for itself, such as `Win+V`, work too, without changing any Windows setting.
 

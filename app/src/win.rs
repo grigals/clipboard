@@ -163,6 +163,9 @@ fn is_modifier(vk: u16) -> bool {
     )
 }
 
+/// The emoji shortcut's hotkey number; the others are 1 to 4.
+const EMOJI_KEY: i32 = 5;
+
 fn register_keys(hwnd: HWND, s: &Shared) {
     let c = s.cfg().shortcuts.clone();
     let mut bad = vec![];
@@ -173,6 +176,7 @@ fn register_keys(hwnd: HWND, s: &Shared) {
         (2, c.paste_plain),
         (3, c.library),
         (4, c.screenshot),
+        (EMOJI_KEY, c.emoji),
     ] {
         // SAFETY: called on the thread that owns `hwnd`; no pointers are passed.
         unsafe { UnregisterHotKey(hwnd, id) };
@@ -547,17 +551,18 @@ unsafe extern "system" fn background_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         };
         match msg {
             WM_CLIPBOARDUPDATE => captured(hwnd, s),
-            WM_HOTKEY => match wp {
+            WM_HOTKEY => match wp as i32 {
                 1 => toggle_popup(s),
                 2 => paste_plain(s.clone()),
                 3 => show_main(s, Goto::Library),
                 4 => snip(),
+                EMOJI_KEY => toggle_emoji(s),
                 _ => {}
             },
             WM_REKEY | WM_TIMER => register_keys(hwnd, s),
             WM_PAUSE_KEYS => {
                 KillTimer(hwnd, 1);
-                for id in 1..=4 {
+                for id in 1..=EMOJI_KEY {
                     UnregisterHotKey(hwnd, id);
                 }
                 record_keys(hwnd);
@@ -818,6 +823,16 @@ pub fn toggle_popup(s: &Shared) {
     if s.popup_open.load(SeqCst) {
         hide_popup(s, true);
     } else {
+        show_popup(s);
+    }
+}
+
+/// Like `toggle_popup`, but the popup opens on its emoji list.
+fn toggle_emoji(s: &Shared) {
+    if s.popup_open.load(SeqCst) {
+        hide_popup(s, true);
+    } else {
+        s.popup_emoji.store(true, SeqCst);
         show_popup(s);
     }
 }
@@ -1501,6 +1516,31 @@ mod tests {
         );
         assert_eq!(held, None);
         assert_eq!(keys_text(MOD_WIN, 0x56).as_deref(), Some("Win+V"));
+    }
+
+    #[test]
+    fn win_period_opens_the_emoji_list_in_place_of_windows_panel() {
+        let keys = Config::default().shortcuts.emoji;
+        let (mods, vk) = parse_keys(&keys).unwrap();
+        assert_eq!((mods, vk), (MOD_WIN, VK_OEM_PERIOD));
+        let caught = [Caught {
+            id: EMOJI_KEY as usize,
+            mods,
+            vk,
+        }];
+        let mut held = None;
+        assert_eq!(
+            judge(&caught, &mut held, vk, true, MOD_WIN),
+            Verdict::Fire {
+                id: EMOJI_KEY as usize,
+                mask: true
+            }
+        );
+        assert_eq!(
+            judge(&caught, &mut held, vk, false, MOD_WIN),
+            Verdict::Swallow
+        );
+        assert_eq!(keys_text(MOD_WIN, VK_OEM_PERIOD).as_deref(), Some("Win+."));
     }
 
     #[test]
