@@ -406,6 +406,11 @@ impl Settings {
                 "Drag over the screen with a pixel magnifier; the picture becomes a clip",
                 cfg.shortcuts.screenshot.clone(),
             ),
+            (
+                "Emoji",
+                "Opens Clipboard on its emoji list, in place of Windows' emoji panel",
+                cfg.shortcuts.emoji.clone(),
+            ),
         ];
         let mut set: Option<(usize, String)> = None;
         for (i, (name, about, keys)) in rows.into_iter().enumerate() {
@@ -485,6 +490,7 @@ impl Settings {
                 &cfg.shortcuts.paste_plain,
                 &cfg.shortcuts.library,
                 &cfg.shortcuts.screenshot,
+                &cfg.shortcuts.emoji,
             ];
             if !k.is_empty()
                 && all
@@ -501,6 +507,7 @@ impl Settings {
                         &mut x.paste_plain,
                         &mut x.library,
                         &mut x.screenshot,
+                        &mut x.emoji,
                     ][i] = k;
                 });
             }

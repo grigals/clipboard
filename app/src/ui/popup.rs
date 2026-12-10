@@ -68,7 +68,11 @@ impl Popup {
         if opened != self.opened {
             self.opened = opened;
             self.q.clear();
-            self.filter = Filter::All;
+            self.filter = if s.popup_emoji.swap(false, SeqCst) {
+                Filter::Emoji
+            } else {
+                Filter::All
+            };
             self.sel = 0;
             self.had_focus = false;
             self.scroll = true;
@@ -665,14 +669,16 @@ impl Popup {
     }
 }
 
-/// The row a key moves to. Up on the first row goes round to the last, so the
-/// bottom of a long list is one key away; other steps stop at the ends.
+/// The row a key moves to. Up on the first row goes round to the last and Down
+/// on the last back to the first, so either end of a long list is one key away;
+/// page steps stop at the ends.
 fn moved(sel: usize, step: i64, n: usize) -> usize {
     let last = n.saturating_sub(1);
-    if sel == 0 && step == -1 {
-        return last;
+    match step {
+        -1 if sel == 0 => last,
+        1 if sel >= last => 0,
+        _ => (sel as i64 + step).clamp(0, last as i64) as usize,
     }
-    (sel as i64 + step).clamp(0, last as i64) as usize
 }
 
 #[derive(Clone, Copy)]
@@ -824,15 +830,20 @@ mod tests {
     }
 
     #[test]
-    fn page_keys_and_down_stop_at_the_ends() {
+    fn down_on_the_last_row_goes_to_the_first() {
+        assert_eq!(moved(39, 1, 40), 0);
+    }
+
+    #[test]
+    fn page_keys_stop_at_the_ends() {
         assert_eq!(
-            (moved(0, -7, 40), moved(39, 1, 40), moved(36, 7, 40)),
+            (moved(0, -7, 40), moved(39, 7, 40), moved(36, 7, 40)),
             (0, 39, 39)
         );
     }
 
     #[test]
     fn a_single_row_stays_put() {
-        assert_eq!(moved(0, -1, 1), 0);
+        assert_eq!((moved(0, -1, 1), moved(0, 1, 1)), (0, 0));
     }
 }
