@@ -103,15 +103,15 @@ Drag a category or folder in the side list, or right-click it to move or hide it
 
 ## Private when you need it
 
-<img src="docs/incognito.png" alt="The Incognito copying switch and its explanation">
+<img src="docs/incognito.png" alt="The Incognito switch and its explanation">
 
 <details><summary>Dark theme</summary>
 
-<img src="docs/incognito-dark.png" alt="The Incognito copying switch and its explanation">
+<img src="docs/incognito-dark.png" alt="The Incognito switch and its explanation">
 
 </details>
 
-- **Incognito copying** – switch it on and nothing you copy is saved until you switch it off.
+- **Incognito** – switch it on and nothing you copy is saved until you switch it off.
 - **Password managers** – copies they mark as private are skipped.
 - **Excluded programs** – choose programs that are never recorded.
 - **Limits** – set how many clips to keep and for how long, or clear the history on exit.
