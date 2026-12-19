@@ -661,7 +661,7 @@ impl Settings {
             ui,
             s,
             p,
-            "Incognito copying",
+            "Incognito",
             "Nothing you copy is saved until you turn this off",
             |c| &mut c.privacy.incognito,
         );
