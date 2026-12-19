@@ -1,7 +1,9 @@
 //! The configurator.
 
 use crate::engine::categories as cat;
-use crate::engine::config::{Config, FONT_SIZES, Glass, Place, ThemeMode};
+use crate::engine::config::{
+    Action, Config, FONT_SIZES, Glass, MAX_OPEN_KEYS, Place, Slot, ThemeMode,
+};
 use crate::engine::languages;
 use crate::engine::shared::Shared;
 use crate::engine::update::{self, UpdateState};
@@ -115,7 +117,7 @@ impl Page {
 
 pub struct Settings {
     pub page: Page,
-    recording: Option<usize>,
+    recording: Option<Slot>,
     new_app: String,
     repo: Option<String>,
     search: String,
@@ -384,95 +386,69 @@ impl Settings {
 
     fn shortcuts(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
         let cfg = s.cfg();
+        let keys = &cfg.shortcuts;
         let problems = s.hotkey_problems.lock().clone();
-        let rows = [
-            (
-                "Open Clipboard",
-                "Shows your clips beside the pointer",
-                cfg.shortcuts.popup.clone(),
-            ),
-            (
-                "Paste as plain text",
-                "Pastes what you copied last without its formatting",
-                cfg.shortcuts.paste_plain.clone(),
-            ),
-            (
-                "Open the library",
-                "Shows the library window",
-                cfg.shortcuts.library.clone(),
-            ),
-            (
-                "Screen snip",
-                "Drag over the screen with a pixel magnifier; the picture becomes a clip",
-                cfg.shortcuts.screenshot.clone(),
-            ),
-            (
-                "Emoji",
-                "Opens Clipboard on its emoji list, in place of Windows' emoji panel",
-                cfg.shortcuts.emoji.clone(),
-            ),
-        ];
-        let mut set: Option<(usize, String)> = None;
-        for (i, (name, about, keys)) in rows.into_iter().enumerate() {
-            let bad = problems.contains(&keys);
-            let about = if bad {
-                "Another program uses these keys. Clipboard takes over once they are free."
+        let mut set: Option<(Slot, String)> = None;
+        for (slot, name, about) in shortcut_rows(keys.popup.len()) {
+            let k = keys.get(slot);
+            let warning = if k.is_empty() {
+                None
+            } else if keys.repeats(slot) {
+                Some("These keys are already used above, so they do nothing here.")
+            } else if win::parse_keys(k).is_none() {
+                Some("Clipboard can't use these keys. Choose others.")
+            } else if problems.iter().any(|x| x == k) {
+                Some("Another program uses these keys. Clipboard takes over once they are free.")
             } else {
-                about
+                None
             };
-            t::row(ui, p, name, about, |ui| {
-                let rec = self.recording == Some(i);
-                if rec {
+            let adding = slot.action == Action::Open && slot.n == keys.popup.len() && slot.n > 0;
+            t::row(ui, p, name, warning.unwrap_or(about), |ui| {
+                if self.recording == Some(slot) {
                     if t::button(ui, p, None, "Cancel", Look::Quiet).clicked() {
                         self.recording = None;
                         win::post(s, win::WM_REKEY);
                     }
                     ui.label(RichText::new("Press the keys…").color(p.accent));
-                } else {
-                    if !keys.is_empty()
-                        && t::icon_button(ui, p, ic::CLOSE, "Remove this shortcut").clicked()
-                    {
-                        set = Some((i, String::new()));
-                    }
-                    if t::button(
-                        ui,
-                        p,
-                        None,
-                        if keys.is_empty() {
-                            "Set keys"
-                        } else {
-                            "Change"
-                        },
-                        Look::Quiet,
-                    )
-                    .clicked()
-                    {
-                        self.recording = Some(i);
-                        // The current shortcuts would fire instead of being recorded.
-                        win::post(s, win::WM_PAUSE_KEYS);
-                    }
-                    if !keys.is_empty() {
-                        if bad {
-                            t::icon_at(
-                                ui,
-                                pos2(ui.cursor().right() - 8.0, ui.cursor().center().y),
-                                ic::WARN,
-                                14.0,
-                                p.warn,
-                            );
-                            ui.add_space(24.0);
-                        }
-                        ui.scope(|ui| {
-                            ui.spacing_mut().item_spacing.x = 4.0;
-                            for k in keys.split('+').rev() {
-                                t::keycap(ui, p, k);
-                            }
-                        });
-                    }
+                    return;
                 }
+                if !k.is_empty()
+                    && t::icon_button(ui, p, ic::CLOSE, "Remove this shortcut").clicked()
+                {
+                    set = Some((slot, String::new()));
+                }
+                let label = match (k.is_empty(), adding) {
+                    (false, _) => "Change",
+                    (true, true) => "Add keys",
+                    (true, false) => "Set keys",
+                };
+                if t::button(ui, p, None, label, Look::Quiet).clicked() {
+                    self.recording = Some(slot);
+                    // The current shortcuts would fire instead of being recorded.
+                    win::post(s, win::WM_PAUSE_KEYS);
+                }
+                if k.is_empty() {
+                    return;
+                }
+                if warning.is_some() {
+                    t::icon_at(
+                        ui,
+                        pos2(ui.cursor().right() - 8.0, ui.cursor().center().y),
+                        ic::WARN,
+                        14.0,
+                        p.warn,
+                    );
+                    ui.add_space(24.0);
+                }
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    for part in k.split('+').rev() {
+                        t::keycap(ui, p, part);
+                    }
+                });
             });
         }
-        if let Some(i) = self.recording {
+        if let Some(slot) = self.recording {
             ui.ctx().request_repaint_after_secs(0.03);
             if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                 self.recording = None;
@@ -480,36 +456,17 @@ impl Settings {
             } else if ui.input(|i| i.viewport().focused.unwrap_or(false))
                 && let Some(k) = win::held_keys()
             {
-                set = Some((i, k));
+                set = Some((slot, k));
             }
         }
-        if let Some((i, k)) = set {
+        if let Some((slot, k)) = set {
             self.recording = None;
-            let all = [
-                &cfg.shortcuts.popup,
-                &cfg.shortcuts.paste_plain,
-                &cfg.shortcuts.library,
-                &cfg.shortcuts.screenshot,
-                &cfg.shortcuts.emoji,
-            ];
-            if !k.is_empty()
-                && all
-                    .iter()
-                    .enumerate()
-                    .any(|(j, x)| j != i && x.eq_ignore_ascii_case(&k))
-            {
-                s.toast(format!("{k} already does something else here"));
-            } else {
-                s.change_cfg(|c| {
-                    let x = &mut c.shortcuts;
-                    *[
-                        &mut x.popup,
-                        &mut x.paste_plain,
-                        &mut x.library,
-                        &mut x.screenshot,
-                        &mut x.emoji,
-                    ][i] = k;
-                });
+            match keys.used_by(&k, slot).filter(|_| !k.is_empty()) {
+                Some(other) if other.action == Action::Open => {
+                    s.toast(format!("{k} already opens Clipboard"));
+                }
+                Some(_) => s.toast(format!("{k} already does something else here")),
+                None => s.change_cfg(|c| c.shortcuts.set(slot, k)),
             }
             win::post(s, win::WM_REKEY);
         }
@@ -1754,9 +1711,72 @@ Windows build {build}
     )
 }
 
+/// The rows of the Shortcuts page: one for each open shortcut, one to add another while
+/// there is room, then one for each other action.
+fn shortcut_rows(open: usize) -> Vec<(Slot, &'static str, &'static str)> {
+    let mut rows: Vec<_> = (0..open.max(1))
+        .map(|n| {
+            let slot = Slot {
+                action: Action::Open,
+                n,
+            };
+            (
+                slot,
+                "Open Clipboard",
+                "Shows your clips beside the pointer",
+            )
+        })
+        .collect();
+    if open > 0 && open < MAX_OPEN_KEYS {
+        let slot = Slot {
+            action: Action::Open,
+            n: open,
+        };
+        rows.push((
+            slot,
+            "Another way to open it",
+            "Add more keys that open Clipboard",
+        ));
+    }
+    rows.extend([
+        (
+            Slot::of(Action::PastePlain),
+            "Paste as plain text",
+            "Pastes what you copied last without its formatting",
+        ),
+        (
+            Slot::of(Action::Library),
+            "Open the library",
+            "Shows the library window",
+        ),
+        (
+            Slot::of(Action::Screenshot),
+            "Screen snip",
+            "Drag over the screen with a pixel magnifier; the picture becomes a clip",
+        ),
+        (
+            Slot::of(Action::Emoji),
+            "Emoji",
+            "Opens Clipboard on its emoji list, in place of Windows' emoji panel",
+        ),
+    ]);
+    rows
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn there_is_a_row_to_add_open_keys_until_the_limit() {
+        let open = |rows: Vec<(Slot, &str, &str)>| {
+            rows.iter().filter(|r| r.0.action == Action::Open).count()
+        };
+        assert_eq!(open(shortcut_rows(0)), 1);
+        assert_eq!(open(shortcut_rows(1)), 2);
+        assert_eq!(open(shortcut_rows(MAX_OPEN_KEYS)), MAX_OPEN_KEYS);
+        assert_eq!(shortcut_rows(1).len(), 6);
+    }
 
     #[test]
     fn a_narrow_window_uses_all_its_width() {

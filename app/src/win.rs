@@ -1,7 +1,7 @@
 //! Everything Windows: the background listener, shortcuts, tray icon, glass and pasting.
 
 use crate::engine::clipboard;
-use crate::engine::config::{Config, Glass, Place};
+use crate::engine::config::{Action, Config, Glass, MAX_OPEN_KEYS, Place, Shortcuts};
 use crate::engine::shared::{Goto, Shared};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::Ordering::SeqCst;
@@ -163,26 +163,49 @@ fn is_modifier(vk: u16) -> bool {
     )
 }
 
-/// The emoji shortcut's hotkey number; the others are 1 to 4.
+/// Hotkey numbers: one for each single shortcut, then a run for the open shortcuts.
+const PASTE_PLAIN_KEY: i32 = 2;
+const LIBRARY_KEY: i32 = 3;
+const SNIP_KEY: i32 = 4;
 const EMOJI_KEY: i32 = 5;
+const OPEN_KEY: i32 = 10;
+const OPEN_KEYS: std::ops::Range<i32> = OPEN_KEY..OPEN_KEY + MAX_OPEN_KEYS as i32;
+
+/// Every hotkey number this app may have registered.
+fn hotkey_ids() -> impl Iterator<Item = i32> {
+    (1..=EMOJI_KEY).chain(OPEN_KEYS)
+}
+
+/// The hotkey number for each set shortcut, with its keys; a repeat of earlier keys is left
+/// out, because Settings already warns about it and Windows would refuse it anyway.
+fn hotkeys(c: &Shortcuts) -> Vec<(i32, String)> {
+    c.all()
+        .into_iter()
+        .filter(|&(slot, _)| !c.repeats(slot))
+        .map(|(slot, keys)| {
+            let id = match slot.action {
+                Action::Open => OPEN_KEY + slot.n as i32,
+                Action::PastePlain => PASTE_PLAIN_KEY,
+                Action::Library => LIBRARY_KEY,
+                Action::Screenshot => SNIP_KEY,
+                Action::Emoji => EMOJI_KEY,
+            };
+            (id, keys.to_string())
+        })
+        .collect()
+}
 
 fn register_keys(hwnd: HWND, s: &Shared) {
     let c = s.cfg().shortcuts.clone();
     let mut bad = vec![];
     let mut taken = vec![];
     let mut caught = vec![];
-    for (id, keys) in [
-        (1, c.popup),
-        (2, c.paste_plain),
-        (3, c.library),
-        (4, c.screenshot),
-        (EMOJI_KEY, c.emoji),
-    ] {
+    for id in hotkey_ids() {
         // SAFETY: called on the thread that owns `hwnd`; no pointers are passed.
         unsafe { UnregisterHotKey(hwnd, id) };
-        if keys.trim().is_empty() {
-            continue;
-        }
+    }
+    for (id, keys) in hotkeys(&c) {
+        // "Ctrl+V" and "Control+V" are the same keys, though spelled differently.
         let Some((mods, vk)) = parse_keys(&keys).filter(|k| !taken.contains(k)) else {
             bad.push(keys);
             continue;
@@ -552,17 +575,17 @@ unsafe extern "system" fn background_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         match msg {
             WM_CLIPBOARDUPDATE => captured(hwnd, s),
             WM_HOTKEY => match wp as i32 {
-                1 => toggle_popup(s),
-                2 => paste_plain(s.clone()),
-                3 => show_main(s, Goto::Library),
-                4 => snip(),
+                id if OPEN_KEYS.contains(&id) => toggle_popup(s),
+                PASTE_PLAIN_KEY => paste_plain(s.clone()),
+                LIBRARY_KEY => show_main(s, Goto::Library),
+                SNIP_KEY => snip(),
                 EMOJI_KEY => toggle_emoji(s),
                 _ => {}
             },
             WM_REKEY | WM_TIMER => register_keys(hwnd, s),
             WM_PAUSE_KEYS => {
                 KillTimer(hwnd, 1);
-                for id in 1..=EMOJI_KEY {
+                for id in hotkey_ids() {
                     UnregisterHotKey(hwnd, id);
                 }
                 record_keys(hwnd);
@@ -1577,6 +1600,23 @@ mod tests {
         }];
         let v = judge(&keys, &mut None, 0x56, true, MOD_CONTROL | MOD_SHIFT);
         assert_eq!(v, Verdict::Fire { id: 2, mask: false });
+    }
+
+    #[test]
+    fn every_open_shortcut_gets_its_own_hotkey_and_repeats_get_none() {
+        let mut c = Config::default().shortcuts;
+        c.popup = vec!["Ctrl+Shift+V".into(), "Win+V".into(), "ctrl+shift+v".into()];
+        c.library = "Win+V".into();
+        let ids = hotkeys(&c);
+        assert_eq!(
+            ids,
+            [
+                (OPEN_KEY, "Ctrl+Shift+V".to_string()),
+                (OPEN_KEY + 1, "Win+V".to_string()),
+                (EMOJI_KEY, "Win+.".to_string()),
+            ]
+        );
+        assert!(ids.iter().all(|&(id, _)| hotkey_ids().any(|x| x == id)));
     }
 
     #[test]

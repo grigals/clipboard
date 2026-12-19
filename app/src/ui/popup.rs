@@ -522,7 +522,7 @@ impl Popup {
         }
         let wide = foot.width() > 620.0;
         let count = if !wide {
-            cfg.shortcuts.popup.clone()
+            cfg.shortcuts.popup.first().cloned().unwrap_or_default()
         } else if emoji_q.is_some() {
             format!("{} emoji", self.emoji.len())
         } else {

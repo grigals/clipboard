@@ -42,8 +42,9 @@ impl Default for General {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Shortcuts {
-    /// Opens the paste popup.
-    pub popup: String,
+    /// Each of these opens the paste popup. Older files hold one string here.
+    #[serde(deserialize_with = "one_or_more")]
+    pub popup: Vec<String>,
     /// Pastes whatever is on the clipboard as plain text.
     pub paste_plain: String,
     /// Opens the library window.
@@ -56,13 +57,129 @@ pub struct Shortcuts {
 impl Default for Shortcuts {
     fn default() -> Self {
         Self {
-            popup: "Ctrl+Shift+V".into(),
+            popup: vec!["Ctrl+Shift+V".into()],
             paste_plain: String::new(),
             library: String::new(),
             screenshot: String::new(),
             emoji: "Win+.".into(),
         }
     }
+}
+
+/// How many shortcuts can open the popup.
+pub const MAX_OPEN_KEYS: usize = 8;
+
+/// What a shortcut does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    Open,
+    PastePlain,
+    Library,
+    Screenshot,
+    Emoji,
+}
+
+/// One shortcut's place: its action, and for `Open` which of its shortcuts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slot {
+    pub action: Action,
+    pub n: usize,
+}
+
+impl Slot {
+    pub const fn of(action: Action) -> Slot {
+        Slot { action, n: 0 }
+    }
+}
+
+impl Shortcuts {
+    /// Every shortcut that is set, with its place, in the order Settings shows them.
+    pub fn all(&self) -> Vec<(Slot, &str)> {
+        let open = self.popup.iter().enumerate().map(|(n, k)| {
+            let slot = Slot {
+                action: Action::Open,
+                n,
+            };
+            (slot, k.as_str())
+        });
+        let single = [
+            (Action::PastePlain, &self.paste_plain),
+            (Action::Library, &self.library),
+            (Action::Screenshot, &self.screenshot),
+            (Action::Emoji, &self.emoji),
+        ]
+        .map(|(a, k)| (Slot::of(a), k.as_str()));
+        open.chain(single)
+            .filter(|(_, k)| !k.trim().is_empty())
+            .collect()
+    }
+
+    /// The keys in `slot`, or "" when it has none.
+    pub fn get(&self, slot: Slot) -> &str {
+        let k = match slot.action {
+            Action::Open => self.popup.get(slot.n),
+            Action::PastePlain => Some(&self.paste_plain),
+            Action::Library => Some(&self.library),
+            Action::Screenshot => Some(&self.screenshot),
+            Action::Emoji => Some(&self.emoji),
+        };
+        k.map_or("", String::as_str)
+    }
+
+    /// Puts `keys` in `slot`; empty keys remove it. An `Open` slot past the end adds one.
+    pub fn set(&mut self, slot: Slot, keys: String) {
+        let single = match slot.action {
+            Action::Open => {
+                let list = &mut self.popup;
+                match (slot.n < list.len(), keys.is_empty()) {
+                    (true, true) => _ = list.remove(slot.n),
+                    (true, false) => list[slot.n] = keys,
+                    (false, false) if list.len() < MAX_OPEN_KEYS => list.push(keys),
+                    (false, _) => {}
+                }
+                return;
+            }
+            Action::PastePlain => &mut self.paste_plain,
+            Action::Library => &mut self.library,
+            Action::Screenshot => &mut self.screenshot,
+            Action::Emoji => &mut self.emoji,
+        };
+        *single = keys;
+    }
+
+    /// The place, other than `slot`, that already uses `keys`.
+    pub fn used_by(&self, keys: &str, slot: Slot) -> Option<Slot> {
+        let same = |k: &str| k.trim().eq_ignore_ascii_case(keys.trim());
+        self.all()
+            .into_iter()
+            .find(|&(s, k)| s != slot && same(k))
+            .map(|(s, _)| s)
+    }
+
+    /// Whether the keys in `slot` repeat ones set earlier, so they do nothing of their own.
+    pub fn repeats(&self, slot: Slot) -> bool {
+        let keys = self.get(slot);
+        let all = self.all();
+        let at = all.iter().position(|&(s, _)| s == slot);
+        let earlier = &all[..at.unwrap_or(0)];
+        earlier
+            .iter()
+            .any(|(_, k)| k.trim().eq_ignore_ascii_case(keys.trim()))
+    }
+}
+
+/// Reads one shortcut (as older versions wrote it) or a list of them.
+fn one_or_more<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Keys {
+        One(String),
+        More(Vec<String>),
+    }
+    Ok(match Keys::deserialize(d)? {
+        Keys::One(k) => vec![k],
+        Keys::More(v) => v,
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -294,10 +411,80 @@ impl Config {
         self.history.max_items = self.history.max_items.clamp(20, 20000);
         self.history.max_image_mb = self.history.max_image_mb.clamp(1, 200);
         self.emoji.tone = self.emoji.tone.min(5);
+        let open = &mut self.shortcuts.popup;
+        open.iter_mut().for_each(|k| *k = k.trim().to_string());
+        open.retain(|k| !k.is_empty());
+        open.truncate(MAX_OPEN_KEYS);
         self.emoji.recent.truncate(super::emoji::RECENT_MAX);
         if let Some(new) = super::update::moved_to(&self.updates.repository) {
             self.updates.repository = new.to_string();
         }
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn open(n: usize) -> Slot {
+        Slot {
+            action: Action::Open,
+            n,
+        }
+    }
+
+    #[test]
+    fn open_shortcuts_are_added_changed_and_removed() {
+        let mut k = Shortcuts::default();
+        k.set(open(1), "Win+V".into());
+        assert_eq!(k.popup, ["Ctrl+Shift+V", "Win+V"]);
+        k.set(open(0), "Ctrl+Alt+V".into());
+        k.set(open(1), String::new());
+        assert_eq!(k.popup, ["Ctrl+Alt+V"]);
+        k.set(open(5), String::new());
+        assert_eq!(k.popup, ["Ctrl+Alt+V"]);
+    }
+
+    #[test]
+    fn no_more_open_shortcuts_than_the_limit() {
+        let mut k = Shortcuts::default();
+        for i in 0..MAX_OPEN_KEYS + 2 {
+            k.set(open(k.popup.len()), format!("Ctrl+F{}", i + 1));
+        }
+        assert_eq!(k.popup.len(), MAX_OPEN_KEYS);
+    }
+
+    #[test]
+    fn keys_already_used_elsewhere_are_found_whatever_their_case() {
+        let mut k = Shortcuts::default();
+        k.set(open(1), "Win+V".into());
+        assert_eq!(k.used_by("win+v", open(0)), Some(open(1)));
+        assert_eq!(k.used_by("Win+V", open(1)), None);
+        assert_eq!(k.used_by("Win+.", open(2)), Some(Slot::of(Action::Emoji)));
+        assert_eq!(k.used_by("Ctrl+Q", open(2)), None);
+    }
+
+    #[test]
+    fn only_the_later_of_two_equal_shortcuts_is_a_repeat() {
+        let mut k = Shortcuts::default();
+        k.popup.push("ctrl+shift+v".into());
+        k.library = "Ctrl+Shift+V".into();
+        assert!(!k.repeats(open(0)));
+        assert!(k.repeats(open(1)));
+        assert!(k.repeats(Slot::of(Action::Library)));
+        assert!(!k.repeats(Slot::of(Action::Emoji)));
+    }
+
+    #[test]
+    fn empty_and_extra_open_shortcuts_are_cleaned_away() {
+        let mut c = Config::default();
+        c.shortcuts.popup = vec![" Win+V ".into(), "".into()];
+        c.shortcuts
+            .popup
+            .extend((0..20).map(|i| format!("Ctrl+F{i}")));
+        let c = c.cleaned();
+        assert_eq!(c.shortcuts.popup[0], "Win+V");
+        assert_eq!(c.shortcuts.popup.len(), MAX_OPEN_KEYS);
     }
 }
