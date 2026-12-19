@@ -67,7 +67,9 @@ A fast, modern clipboard manager for Windows, written in Rust.
 
 Press `Win+.` anywhere to open Clipboard on its Emoji list, in place of Windows' own emoji panel. Or type `:` in Clipboard's search box, or press `Tab` until the Emoji list opens, to search every emoji by name or keyword. Arrow keys move around the grid, `Enter` pastes, `Ctrl+Enter` only copies, and `Ctrl+T` changes the skin tone. Recently used emoji come first, except in incognito.
 
-While Clipboard runs, `Ctrl+Shift+V` opens it in every program, including those that use these keys for plain-text paste. Choose other keys in Settings › Shortcuts; keys Windows keeps for itself, such as `Win+V`, work too, without changing any Windows setting.
+While Clipboard runs, `Ctrl+Shift+V` opens it in every program, including those that use these keys for plain-text paste. Choose other keys in Settings › Shortcuts, or add more: up to eight shortcuts can open Clipboard, so `Ctrl+Shift+V` and `Win+V` can both work. Keys Windows keeps for itself, such as `Win+V`, work too, without changing any Windows setting. Settings warns when a shortcut repeats another or can't be used because another program holds it.
+
+In `settings.json`, `shortcuts.popup` is a list, such as `["Ctrl+Shift+V", "Win+V"]`; a single string from an older version still works.
 
 ## A library for everything
 
@@ -103,15 +105,15 @@ Drag a category or folder in the side list, or right-click it to move or hide it
 
 ## Private when you need it
 
-<img src="docs/incognito.png" alt="The Incognito copying switch and its explanation">
+<img src="docs/incognito.png" alt="The Incognito switch and its explanation">
 
 <details><summary>Dark theme</summary>
 
-<img src="docs/incognito-dark.png" alt="The Incognito copying switch and its explanation">
+<img src="docs/incognito-dark.png" alt="The Incognito switch and its explanation">
 
 </details>
 
-- **Incognito copying** – switch it on and nothing you copy is saved until you switch it off.
+- **Incognito** – switch it on and nothing you copy is saved until you switch it off.
 - **Password managers** – copies they mark as private are skipped.
 - **Excluded programs** – choose programs that are never recorded.
 - **Limits** – set how many clips to keep and for how long, or clear the history on exit.

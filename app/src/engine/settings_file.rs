@@ -274,11 +274,37 @@ mod tests {
         let mut f = SettingsFile::new(d.file());
         let mut c = f.load().unwrap();
         assert_eq!(c, Config::default());
-        c.shortcuts.popup = "Ctrl+Alt+V".into();
+        c.shortcuts.popup = vec!["Ctrl+Alt+V".into(), "Win+V".into()];
         c.appearance.glass = Glass::Mica;
         c.categories.hidden = vec!["files".into()];
         f.save(&c).unwrap();
         assert_eq!(SettingsFile::new(d.file()).load().unwrap(), c);
+    }
+
+    #[test]
+    fn the_old_single_shortcut_format_still_loads() {
+        let d = Folder::new("onekey");
+        std::fs::write(
+            d.file(),
+            r#"{"shortcuts":{"popup":"Win+V","library":"Ctrl+L"}}"#,
+        )
+        .unwrap();
+        let mut f = SettingsFile::new(d.file());
+        let mut c = f.load().unwrap();
+        assert_eq!(c.shortcuts.popup, ["Win+V"]);
+        assert_eq!(c.shortcuts.library, "Ctrl+L");
+        c.shortcuts.popup.push("Ctrl+Shift+V".into());
+        f.save(&c).unwrap();
+        assert_eq!(SettingsFile::new(d.file()).load().unwrap(), c);
+    }
+
+    #[test]
+    fn a_damaged_shortcut_list_keeps_the_default() {
+        let d = Folder::new("badkeys");
+        std::fs::write(d.file(), r#"{"shortcuts":{"popup":7,"emoji":"Win+;"}}"#).unwrap();
+        let c = SettingsFile::new(d.file()).load().unwrap();
+        assert_eq!(c.shortcuts.popup, Config::default().shortcuts.popup);
+        assert_eq!(c.shortcuts.emoji, "Win+;");
     }
 
     #[test]

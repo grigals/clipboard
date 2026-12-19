@@ -566,11 +566,7 @@ fn incognito(ui: &Ui, at: Pos2, size: f32, c: Color32) {
 
 /// The incognito switch's name; it says when it is on, so colour isn't the only sign.
 pub fn incognito_label(on: bool) -> &'static str {
-    if on {
-        "Incognito copying: on"
-    } else {
-        "Incognito copying"
-    }
+    if on { "Incognito: on" } else { "Incognito" }
 }
 
 /// Explains the incognito switch under the pointer.
