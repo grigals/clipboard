@@ -42,7 +42,7 @@ impl Menu {
         ui.scope_builder(UiBuilder::new().max_rect(rect.shrink(10.0)), |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
             let mut go: Option<Box<dyn FnOnce()>> = None;
-            let k = s.cfg().shortcuts.popup.clone();
+            let k = s.cfg().shortcuts.popup.first().cloned().unwrap_or_default();
             if t::nav(
                 ui,
                 p,
