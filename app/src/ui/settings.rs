@@ -606,27 +606,29 @@ impl Settings {
     }
 
     fn privacy(&mut self, ui: &mut Ui, s: &Arc<Shared>) {
-        switch(
-            ui,
-            s,
-            "Incognito",
-            "Nothing you copy is saved until you turn this off",
-            |c| &mut c.privacy.incognito,
-        );
-        switch(
-            ui,
-            s,
-            "Respect private copies",
-            "Skips what password managers and browsers mark as private",
-            |c| &mut c.privacy.honour_private,
-        );
-        switch(
-            ui,
-            s,
-            "Clear the history when Clipboard quits",
-            "Pinned clips and folders stay",
-            |c| &mut c.privacy.clear_on_exit,
-        );
+        t::group(ui, "Recording", |ui| {
+            switch(
+                ui,
+                s,
+                "Incognito",
+                "Nothing you copy is saved until you turn this off",
+                |c| &mut c.privacy.incognito,
+            );
+            switch(
+                ui,
+                s,
+                "Respect private copies",
+                "Skips what password managers and browsers mark as private",
+                |c| &mut c.privacy.honour_private,
+            );
+            switch(
+                ui,
+                s,
+                "Clear the history when Clipboard quits",
+                "Pinned clips and folders stay",
+                |c| &mut c.privacy.clear_on_exit,
+            );
+        });
         t::heading(ui, "Never record from these programs");
         t::card(ui, |ui| {
             let apps = s.cfg().privacy.excluded_apps.clone();
@@ -927,36 +929,40 @@ fn slider(
 }
 
 fn general(ui: &mut Ui, s: &Arc<Shared>) {
-    if switch(
-        ui,
-        s,
-        "Start with Windows",
-        "Clipboard waits in the tray, ready for your shortcut",
-        |c| &mut c.general.start_with_windows,
-    ) && !s.demo
-    {
-        win::autostart(s.cfg().general.start_with_windows);
-    }
-    switch(
-        ui,
-        s,
-        "Start in the tray",
-        "Opens without showing the window",
-        |c| &mut c.general.start_hidden,
-    );
-    switch(
-        ui,
-        s,
-        "Keep running in the tray when closed",
-        "Off: the close button quits Clipboard",
-        |c| &mut c.general.close_to_tray,
-    );
-    t::row(
-        ui,
-        "Translate into",
-        "Language for the Translate button",
-        |ui| language_choice(ui, s),
-    );
+    t::group(ui, "Startup", |ui| {
+        if switch(
+            ui,
+            s,
+            "Start with Windows",
+            "Clipboard waits in the tray, ready for your shortcut",
+            |c| &mut c.general.start_with_windows,
+        ) && !s.demo
+        {
+            win::autostart(s.cfg().general.start_with_windows);
+        }
+        switch(
+            ui,
+            s,
+            "Start in the tray",
+            "Opens without showing the window",
+            |c| &mut c.general.start_hidden,
+        );
+        switch(
+            ui,
+            s,
+            "Keep running in the tray when closed",
+            "Off: the close button quits Clipboard",
+            |c| &mut c.general.close_to_tray,
+        );
+    });
+    t::group(ui, "Translate", |ui| {
+        t::row(
+            ui,
+            "Translate into",
+            "Language for the Translate button",
+            |ui| language_choice(ui, s),
+        );
+    });
 }
 
 /// The "Translate into" list, with a box on top to find a language by typing.
@@ -1094,60 +1100,66 @@ fn lock_again(ui: &mut Ui, s: &Arc<Shared>) {
 
 fn popup(ui: &mut Ui, s: &Arc<Shared>) {
     let cfg = s.cfg();
-    t::row(ui, "Open it", "Where Clipboard appears", |ui| {
-        let mut v = cfg.popup.place;
-        if t::segmented(
+    t::group(ui, "Window", |ui| {
+        t::row(ui, "Open it", "Where Clipboard appears", |ui| {
+            let mut v = cfg.popup.place;
+            if t::segmented(
+                ui,
+                &mut v,
+                &[
+                    (Place::Cursor, "At the pointer"),
+                    (Place::Center, "In the middle"),
+                    (Place::Last, "Last place"),
+                ],
+            ) {
+                s.change_cfg(|c| c.popup.place = v);
+            }
+        });
+        slider(ui, s, ("Width", ""), scale(360..=1200, " px"), |c| {
+            &mut c.popup.width
+        });
+        slider(ui, s, ("Height", ""), scale(320..=900, " px"), |c| {
+            &mut c.popup.height
+        });
+    });
+    t::group(ui, "List", |ui| {
+        switch(
             ui,
-            &mut v,
-            &[
-                (Place::Cursor, "At the pointer"),
-                (Place::Center, "In the middle"),
-                (Place::Last, "Last place"),
-            ],
-        ) {
-            s.change_cfg(|c| c.popup.place = v);
-        }
+            s,
+            "Show a preview",
+            "The whole clip beside the list",
+            |c| &mut c.popup.show_preview,
+        );
+        switch(
+            ui,
+            s,
+            "Compact list",
+            "More clips at a glance in Clipboard",
+            |c| &mut c.popup.compact,
+        );
+        switch(
+            ui,
+            s,
+            "Pinned clips first",
+            "Keeps them at the top of every list",
+            |c| &mut c.popup.pinned_first,
+        );
     });
-    switch(
-        ui,
-        s,
-        "Show a preview",
-        "The whole clip beside the list",
-        |c| &mut c.popup.show_preview,
-    );
-    switch(
-        ui,
-        s,
-        "Compact list",
-        "More clips at a glance in Clipboard",
-        |c| &mut c.popup.compact,
-    );
-    switch(
-        ui,
-        s,
-        "Pinned clips first",
-        "Keeps them at the top of every list",
-        |c| &mut c.popup.pinned_first,
-    );
-    switch(
-        ui,
-        s,
-        "Paste straight away",
-        "Off: choosing a clip only copies it",
-        |c| &mut c.popup.paste_on_select,
-    );
-    switch(
-        ui,
-        s,
-        "Plain text by default",
-        "Shift then pastes with formatting",
-        |c| &mut c.popup.plain_by_default,
-    );
-    slider(ui, s, ("Width", ""), scale(360..=1200, " px"), |c| {
-        &mut c.popup.width
-    });
-    slider(ui, s, ("Height", ""), scale(320..=900, " px"), |c| {
-        &mut c.popup.height
+    t::group(ui, "Pasting", |ui| {
+        switch(
+            ui,
+            s,
+            "Paste straight away",
+            "Off: choosing a clip only copies it",
+            |c| &mut c.popup.paste_on_select,
+        );
+        switch(
+            ui,
+            s,
+            "Plain text by default",
+            "Shift then pastes with formatting",
+            |c| &mut c.popup.plain_by_default,
+        );
     });
     t::group(ui, "Main window", |ui| {
         switch(
@@ -1165,6 +1177,7 @@ fn popup(ui: &mut Ui, s: &Arc<Shared>) {
             |c| &mut c.library.side_icons_only,
         );
     });
+    ui.add_space(8.0);
     if t::button(ui, Some(ic::PASTE), "Try Clipboard", ButtonLook::Primary).clicked() && !s.demo {
         win::show_popup(s);
     }
@@ -1386,62 +1399,65 @@ fn glass(ui: &mut Ui, s: &Arc<Shared>) {
 }
 
 fn history(ui: &mut Ui, s: &Arc<Shared>) {
-    slider(
-        ui,
-        s,
-        ("Keep at most", "Pinned clips and folders don't count"),
-        Scale {
-            log: true,
-            ..scale(20..=20000, " clips")
-        },
-        |c| &mut c.history.max_items,
-    );
-    t::row(
-        ui,
-        "Delete clips after",
-        "Counted from when they were last used",
-        |ui| {
-            let mut v = s.cfg().history.keep_days;
-            if t::segmented(
-                ui,
-                &mut v,
-                &[
-                    (0, "Never"),
-                    (7, "7 days"),
-                    (30, "30 days"),
-                    (90, "90 days"),
-                    (365, "1 year"),
-                ],
-            ) {
-                s.change_cfg(|c| c.history.keep_days = v);
-            }
-        },
-    );
-    t::heading(ui, "Record");
-    switch(
-        ui,
-        s,
-        "Text and links",
-        "With formatting, where there is any",
-        |c| &mut c.history.text,
-    );
-    switch(ui, s, "Pictures", "Screenshots and copied images", |c| {
-        &mut c.history.images
+    t::group(ui, "Keep", |ui| {
+        slider(
+            ui,
+            s,
+            ("Keep at most", "Pinned clips and folders don't count"),
+            Scale {
+                log: true,
+                ..scale(20..=20000, " clips")
+            },
+            |c| &mut c.history.max_items,
+        );
+        t::row(
+            ui,
+            "Delete clips after",
+            "Counted from when they were last used",
+            |ui| {
+                let mut v = s.cfg().history.keep_days;
+                if t::segmented(
+                    ui,
+                    &mut v,
+                    &[
+                        (0, "Never"),
+                        (7, "7 days"),
+                        (30, "30 days"),
+                        (90, "90 days"),
+                        (365, "1 year"),
+                    ],
+                ) {
+                    s.change_cfg(|c| c.history.keep_days = v);
+                }
+            },
+        );
     });
-    switch(
-        ui,
-        s,
-        "Files",
-        "The list of copied files, not their contents",
-        |c| &mut c.history.files,
-    );
-    slider(
-        ui,
-        s,
-        ("Largest picture", "Bigger ones are skipped"),
-        scale(1..=100, " MB"),
-        |c| &mut c.history.max_image_mb,
-    );
+    t::group(ui, "Record", |ui| {
+        switch(
+            ui,
+            s,
+            "Text and links",
+            "With formatting, where there is any",
+            |c| &mut c.history.text,
+        );
+        switch(ui, s, "Pictures", "Screenshots and copied images", |c| {
+            &mut c.history.images
+        });
+        switch(
+            ui,
+            s,
+            "Files",
+            "The list of copied files, not their contents",
+            |c| &mut c.history.files,
+        );
+        slider(
+            ui,
+            s,
+            ("Largest picture", "Bigger ones are skipped"),
+            scale(1..=100, " MB"),
+            |c| &mut c.history.max_image_mb,
+        );
+    });
 }
 
 fn data(ui: &mut Ui, s: &Arc<Shared>) {

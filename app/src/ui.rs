@@ -1289,12 +1289,22 @@ pub fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
     });
 }
 
+/// The hairline between two rows of one card, with the card's own padding on both sides.
 fn line_between(ui: &mut Ui) {
     let p = &Pal::now();
+    let gap = ui.spacing().item_spacing.y;
+    ui.add_space(ROW_PAD - gap);
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
     ui.painter()
         .hline(r.x_range(), r.center().y, Stroke::new(1.0, p.line));
+    ui.add_space(ROW_PAD - gap);
 }
+
+/// Room above and below a row's words, as in a card of its own.
+const ROW_PAD: f32 = 12.0;
+/// What a row's words need at least: two lines (title and hint), or one.
+const ROW_TWO_LINES: f32 = 32.0;
+const ROW_ONE_LINE: f32 = 20.0;
 
 /// A flat [-] [value] [+] stepper. `unit` follows the number in the box. Returns whether
 /// the value changed.
@@ -1355,24 +1365,28 @@ fn row_words(ui: &mut Ui, title: &str, about: &str, add: impl FnOnce(&mut Ui)) {
     let p = &Pal::now();
     ui.horizontal(|ui| {
         let full = ui.available_width();
-        ui.allocate_ui_with_layout(
-            vec2((full * 0.5).max(180.0), 38.0),
-            Layout::top_down(Align::Min),
-            |ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                if about.is_empty() {
-                    ui.add_space(8.0);
-                }
-                ui.label(egui::RichText::new(title).font(body(p, 0.0)).color(p.text));
-                if !about.is_empty() {
-                    ui.label(
-                        egui::RichText::new(about)
-                            .font(body(p, -2.0))
-                            .color(p.faint),
-                    );
-                }
-            },
-        );
+        let high = if about.is_empty() {
+            ROW_ONE_LINE
+        } else {
+            ROW_TWO_LINES
+        };
+        let layout = if about.is_empty() {
+            Layout::left_to_right(Align::Center)
+        } else {
+            Layout::top_down(Align::Min)
+        };
+        ui.allocate_ui_with_layout(vec2((full * 0.5).max(180.0), high), layout, |ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.set_min_height(high);
+            ui.label(egui::RichText::new(title).font(body(p, 0.0)).color(p.text));
+            if !about.is_empty() {
+                ui.label(
+                    egui::RichText::new(about)
+                        .font(body(p, -2.0))
+                        .color(p.faint),
+                );
+            }
+        });
         ui.with_layout(Layout::right_to_left(Align::Center), add);
     });
 }
@@ -1385,11 +1399,17 @@ pub fn progress(ui: &mut Ui, k: f32) {
     ui.painter().rect_filled(fill, 3.0, p.accent);
 }
 
+/// A section label: small, semibold and weak, 20 above and 8 below.
 pub fn heading(ui: &mut Ui, text: &str) {
     let p = &Pal::now();
-    ui.add_space(6.0);
-    ui.label(egui::RichText::new(text).font(bold(p, -1.0)).color(p.dim));
+    let gap = ui.spacing().item_spacing.y;
+    ui.add_space(SECTION_ABOVE - gap);
+    ui.label(egui::RichText::new(text).font(bold(p, -2.0)).color(p.dim));
+    ui.add_space(SECTION_BELOW - gap);
 }
+
+const SECTION_ABOVE: f32 = 20.0;
+const SECTION_BELOW: f32 = 8.0;
 
 pub fn dim(ui: &mut Ui, text: impl Into<String>) -> Response {
     let p = &Pal::now();
