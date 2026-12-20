@@ -22,13 +22,9 @@ pub fn count(dir: &Path) -> usize {
 }
 
 /// What the About page says about the reports.
-pub fn summary(n: usize) -> String {
+pub fn rule() -> String {
     let days = MAX_AGE.as_secs() / 86_400;
-    match n {
-        0 => format!("None. They stay on this PC; at most {KEEP}, for {days} days"),
-        1 => format!("1 report. They stay on this PC; at most {KEEP}, for {days} days"),
-        n => format!("{n} reports. They stay on this PC; at most {KEEP}, for {days} days"),
-    }
+    format!("They stay on this PC; at most {KEEP}, for {days} days")
 }
 
 /// Writes a report when the program fails.
@@ -129,10 +125,8 @@ mod tests {
     }
 
     #[test]
-    fn the_summary_says_how_many_and_how_long() {
-        assert!(summary(0).starts_with("None."));
-        assert!(summary(1).starts_with("1 report."));
-        assert!(summary(3).contains("3 reports") && summary(3).contains("30 days"));
+    fn the_rule_says_how_many_are_kept_and_for_how_long() {
+        assert_eq!(rule(), "They stay on this PC; at most 5, for 30 days");
     }
 
     #[test]
