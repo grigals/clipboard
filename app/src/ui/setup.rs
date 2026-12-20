@@ -86,7 +86,7 @@ impl Setup {
                         (_, true) => "Update Clipboard",
                         _ => "Install Clipboard",
                     };
-                    ui.label(RichText::new(head).font(t::bold(p, 9.0)).color(p.text));
+                    ui.label(RichText::new(head).font(t::bold(p, 8.0)).color(p.text));
                     t::dim(ui, p, format!("Version {}", crate::engine::update::VERSION));
                 });
             });

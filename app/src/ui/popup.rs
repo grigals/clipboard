@@ -372,7 +372,7 @@ impl Popup {
                     mid.center(),
                     Align2::CENTER_CENTER,
                     a,
-                    t::bold(p, 1.0),
+                    t::bold(p, 0.0),
                     p.text,
                 );
                 ui.painter().text(
@@ -630,13 +630,13 @@ impl Popup {
                             if !c.title.is_empty() {
                                 ui.label(
                                     egui::RichText::new(&c.title)
-                                        .font(t::bold(p, 1.0))
+                                        .font(t::bold(p, 0.0))
                                         .color(p.text),
                                 );
                             }
                             ui.label(
                                 egui::RichText::new(text)
-                                    .font(t::body(p, -0.5))
+                                    .font(t::body(p, -1.0))
                                     .color(p.dim),
                             );
                         });
@@ -662,7 +662,7 @@ impl Popup {
             ui,
             pos2(inner.left(), y + 28.0),
             &t::about_clip(c),
-            t::body(p, -2.5),
+            t::body(p, -2.0),
             p.faint,
             inner.width(),
         );
@@ -713,9 +713,9 @@ pub fn clip_row(
         room -= 18.0;
     }
     let font = if c.title.is_empty() {
-        t::body(p, -0.5)
+        t::body(p, -1.0)
     } else {
-        t::bold(p, -0.5)
+        t::bold(p, -1.0)
     };
     let ink = if sel {
         p.text
@@ -744,7 +744,7 @@ pub fn clip_row(
         ui,
         pos2(mx, r.center().y + 11.0),
         &t::about_clip(c),
-        t::body(p, -2.5),
+        t::body(p, -2.0),
         p.faint,
         room - (mx - x),
     );
@@ -802,14 +802,14 @@ fn footer(
                 t::keycaps(ui, p, k);
                 ui.label(
                     egui::RichText::new(what)
-                        .font(t::body(p, -2.5))
+                        .font(t::body(p, -2.0))
                         .color(p.faint),
                 );
                 ui.add_space(6.0);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let s = toast.unwrap_or(count);
-                ui.label(egui::RichText::new(s).font(t::body(p, -2.5)).color(p.faint));
+                ui.label(egui::RichText::new(s).font(t::body(p, -2.0)).color(p.faint));
             });
         },
     );

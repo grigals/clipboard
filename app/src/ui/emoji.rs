@@ -571,7 +571,7 @@ impl Picker {
         if let Some(c) = name.get_mut(0..1) {
             c.make_ascii_uppercase();
         }
-        t::one_line(ui, pos2(inner.left(), y), &name, t::bold(p, 1.0), p.text, w);
+        t::one_line(ui, pos2(inner.left(), y), &name, t::bold(p, 0.0), p.text, w);
         y += 22.0;
         let words = e.keyword_list().collect::<Vec<_>>().join(", ");
         if !words.is_empty() {
@@ -587,7 +587,7 @@ impl Picker {
             ui,
             pos2(inner.left(), y + 6.0),
             &about,
-            t::body(p, -2.5),
+            t::body(p, -2.0),
             p.faint,
             w,
         );
@@ -601,7 +601,7 @@ impl Picker {
 /// Six swatches, the chosen one ringed; Ctrl+T steps through them too.
 fn tone_choice(ui: &mut Ui, p: &Pal, at: egui::Pos2, tone: u8) -> Option<Pick> {
     let mut pick = None;
-    t::one_line(ui, at, "Skin tone", t::body(p, -2.5), p.faint, 70.0);
+    t::one_line(ui, at, "Skin tone", t::body(p, -2.0), p.faint, 70.0);
     for (n, (name, [r, g, b])) in TONES.iter().enumerate() {
         let c = pos2(at.x + 76.0 + n as f32 * 22.0, at.y);
         let hit = Rect::from_center_size(c, vec2(20.0, 20.0));
@@ -633,7 +633,7 @@ fn empty(ui: &Ui, p: &Pal, r: Rect) {
         r.center(),
         Align2::CENTER_CENTER,
         "No emoji found",
-        t::bold(p, 1.0),
+        t::bold(p, 0.0),
         p.text,
     );
     ui.painter().text(
