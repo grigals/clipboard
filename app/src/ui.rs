@@ -285,7 +285,7 @@ impl Pal {
                 Color32::from_rgb(82, 91, 112)
             },
             faint: if dark {
-                Color32::from_rgb(138, 146, 166)
+                Color32::from_rgb(146, 154, 174)
             } else {
                 Color32::from_rgb(96, 105, 126)
             },
@@ -2027,10 +2027,10 @@ mod tests {
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
     }
 
-    /// The colour `top` makes when laid over the opaque `under`.
+    /// The colour `top` makes when laid over the opaque `under`. Colours are premultiplied.
     fn over(top: Color32, under: Color32) -> Color32 {
-        let a = f32::from(top.a()) / 255.0;
-        let f = |t: u8, u: u8| (f32::from(t) * a + f32::from(u) * (1.0 - a)).round() as u8;
+        let k = 1.0 - f32::from(top.a()) / 255.0;
+        let f = |t: u8, u: u8| (f32::from(t) + f32::from(u) * k).round().min(255.0) as u8;
         Color32::from_rgb(
             f(top.r(), under.r()),
             f(top.g(), under.g()),
