@@ -1857,5 +1857,10 @@ mod tests {
             (at("General"), at("Appearance"), at("About")),
             (0, 1, names.len() - 1)
         );
+        // The shared tail sits together, directly after the app's own pages.
+        assert_eq!(at("Shortcuts") + 1, at("Backup and files"), "{names:?}");
+        assert_eq!(at("Backup and files") + 1, at("Updates"), "{names:?}");
+        assert_eq!(at("Updates") + 1, at("About"), "{names:?}");
+        assert!(at("Lock and encryption") < at("Shortcuts"), "{names:?}");
     }
 }
