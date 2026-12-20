@@ -2,7 +2,7 @@
 
 use crate::engine::categories as cat;
 use crate::engine::config::{
-    Action, Config, FONT_SIZES, Glass, MAX_OPEN_KEYS, Place, Slot, ThemeMode,
+    Action, Config, Glass, MAX_OPEN_KEYS, Place, SIZE_PERCENT, SIZE_STEP, Slot, ThemeMode,
 };
 use crate::engine::languages;
 use crate::engine::shared::Shared;
@@ -29,7 +29,12 @@ pub enum Page {
 }
 
 /// The widest the settings column grows; wider lines are hard to follow.
-const COLUMN_MAX: f32 = 820.0;
+const COLUMN_MAX: f32 = 720.0;
+/// The least room kept at each side of the column when the window is narrow.
+const COLUMN_SIDE: f32 = 32.0;
+/// The content panel's distance from the window's top, right and bottom edges, and its corners.
+const PANEL_INSET: f32 = 12.0;
+const PANEL_RADIUS: u8 = 12;
 /// Room kept free on the right for the scroll bar.
 const SCROLL_GAP: f32 = 18.0;
 
@@ -53,7 +58,7 @@ const PAGES: [(Page, char, &str, &str); 11] = [
         Page::Appearance,
         ic::BRUSH,
         "Appearance",
-        "Colours, glass and size",
+        "Theme, colours, glass and size",
     ),
     (
         Page::Popup,
@@ -321,10 +326,13 @@ impl Settings {
         if (back || before != self.page) && self.recording.take().is_some() {
             win::post(s, win::WM_REKEY);
         }
-        let r = Rect::from_min_max(main.min + vec2(4.0, 0.0), main.max - vec2(12.0, 12.0));
+        let r = Rect::from_min_max(
+            main.min + vec2(4.0, PANEL_INSET),
+            main.max - vec2(PANEL_INSET, PANEL_INSET),
+        );
         ui.painter().rect(
             r,
-            14.0,
+            f32::from(PANEL_RADIUS),
             if p.dark {
                 Color32::from_black_alpha(52)
             } else {
@@ -350,7 +358,11 @@ impl Settings {
         } else {
             ("Find a setting", found.as_str())
         };
-        let inner = Rect::from_min_max(r.min + vec2(28.0, 20.0), r.max - vec2(10.0, 2.0));
+        // The scroll bar's room is taken off again inside, so both sides keep COLUMN_SIDE.
+        let inner = Rect::from_min_max(
+            r.min + vec2(COLUMN_SIDE, 20.0),
+            r.max - vec2(COLUMN_SIDE - SCROLL_GAP, 2.0),
+        );
         ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
             egui::ScrollArea::vertical()
                 .id_salt(("settings", name))
@@ -384,7 +396,7 @@ impl Settings {
         let keys = &cfg.shortcuts;
         let problems = s.hotkey_problems.lock().clone();
         let mut set: Option<(Slot, String)> = None;
-        for (slot, name, about) in shortcut_rows(keys.popup.len()) {
+        let mut show = |ui: &mut Ui, (slot, name, about): (Slot, &str, &str)| {
             let k = keys.get(slot);
             let warning = if k.is_empty() {
                 None
@@ -434,12 +446,15 @@ impl Settings {
                     );
                     ui.add_space(24.0);
                 }
-                ui.scope(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    for part in k.split('+').rev() {
-                        t::keycap(ui, part);
-                    }
-                });
+                t::keycaps(ui, k);
+            });
+        };
+        let rows = shortcut_rows(keys.popup.len());
+        for (title, open) in [("Open", true), ("Actions", false)] {
+            t::group(ui, title, |ui| {
+                for row in rows.iter().filter(|r| (r.0.action == Action::Open) == open) {
+                    show(ui, *row);
+                }
             });
         }
         if let Some(slot) = self.recording {
@@ -464,31 +479,19 @@ impl Settings {
             }
             win::post(s, win::WM_REKEY);
         }
-        ui.add_space(6.0);
-        t::heading(ui, "Inside Clipboard");
-        t::card(ui, |ui| {
-            for (k, what) in [
-                ("Enter", "Paste the chosen clip"),
-                ("Shift+Enter", "Paste it as plain text"),
-                ("Ctrl+Enter", "Only copy it"),
-                ("Ctrl+1–9", "Paste one of the first nine"),
-                ("Tab", "Next list or folder"),
-                ("Ctrl+P", "Pin or unpin"),
-                ("Ctrl+E", "Edit in the library"),
-                ("Ctrl+Delete", "Delete"),
-                ("Esc", "Clear the search, then close"),
+        t::group(ui, "Inside Clipboard", |ui| {
+            for (what, k) in [
+                ("Paste the chosen clip", "Enter"),
+                ("Paste it as plain text", "Shift+Enter"),
+                ("Only copy it", "Ctrl+Enter"),
+                ("Paste one of the first nine", "Ctrl+1\u{2013}9"),
+                ("Next list or folder", "Tab"),
+                ("Pin or unpin", "Ctrl+P"),
+                ("Edit in the library", "Ctrl+E"),
+                ("Delete", "Ctrl+Delete"),
+                ("Clear the search, then close", "Esc"),
             ] {
-                ui.horizontal(|ui| {
-                    ui.allocate_ui_with_layout(
-                        vec2(150.0, 26.0),
-                        Layout::left_to_right(Align::Center),
-                        |ui| {
-                            ui.set_min_width(150.0);
-                            t::keycaps(ui, k)
-                        },
-                    );
-                    ui.label(RichText::new(what).color(p.dim));
-                });
+                t::row(ui, what, "", |ui| t::keycaps(ui, k));
             }
         });
     }
@@ -606,27 +609,29 @@ impl Settings {
     }
 
     fn privacy(&mut self, ui: &mut Ui, s: &Arc<Shared>) {
-        switch(
-            ui,
-            s,
-            "Incognito",
-            "Nothing you copy is saved until you turn this off",
-            |c| &mut c.privacy.incognito,
-        );
-        switch(
-            ui,
-            s,
-            "Respect private copies",
-            "Skips what password managers and browsers mark as private",
-            |c| &mut c.privacy.honour_private,
-        );
-        switch(
-            ui,
-            s,
-            "Clear the history when Clipboard quits",
-            "Pinned clips and folders stay",
-            |c| &mut c.privacy.clear_on_exit,
-        );
+        t::group(ui, "Recording", |ui| {
+            switch(
+                ui,
+                s,
+                "Incognito",
+                "Nothing you copy is saved until you turn this off",
+                |c| &mut c.privacy.incognito,
+            );
+            switch(
+                ui,
+                s,
+                "Respect private copies",
+                "Skips what password managers and browsers mark as private",
+                |c| &mut c.privacy.honour_private,
+            );
+            switch(
+                ui,
+                s,
+                "Clear the history when Clipboard quits",
+                "Pinned clips and folders stay",
+                |c| &mut c.privacy.clear_on_exit,
+            );
+        });
         t::heading(ui, "Never record from these programs");
         t::card(ui, |ui| {
             let apps = s.cfg().privacy.excluded_apps.clone();
@@ -687,12 +692,12 @@ impl Settings {
                 let (r, _) = ui.allocate_exact_size(vec2(MEDAL, MEDAL), Sense::hover());
                 ui.painter()
                     .circle_filled(r.center(), MEDAL / 2.0, t::alpha(col, 40));
-                t::icon_at(ui, r.center(), ch, 18.0, col);
+                t::icon_at(ui, r.center(), ch, 15.0, col);
                 ui.allocate_ui_with_layout(
                     vec2((ui.available_width() - 190.0).max(160.0), MEDAL),
                     Layout::top_down(Align::Min),
                     |ui| {
-                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.spacing_mut().item_spacing.y = 0.0;
                         let (a, b) = update_words(&state, cfg.updates.last_check);
                         ui.label(RichText::new(a).font(t::bold(p, 0.0)).color(p.text));
                         ui.label(RichText::new(b).font(t::body(p, -2.0)).color(p.faint));
@@ -748,74 +753,79 @@ impl Settings {
                 }
             }
         });
-        switch(
-            ui,
-            s,
-            "Check automatically",
-            "Once a day; nothing is downloaded until you choose",
-            |c| &mut c.updates.check,
-        );
-        switch(
-            ui,
-            s,
-            "Include test versions",
-            "Newer, but less tried",
-            |c| &mut c.updates.prereleases,
-        );
-        t::row(
-            ui,
-            "GitHub address",
-            if update::installs_from(&cfg.updates.repository, update::HOME_REPOSITORY) {
-                "Where releases are published, as owner/name"
-            } else {
-                "New versions from here are shown, not installed"
-            },
-            |ui| {
-                let mut text = self
-                    .repo
-                    .clone()
-                    .unwrap_or_else(|| cfg.updates.repository.clone());
-                let good = update::clean_repository(&text).is_some();
-                if !text.trim().is_empty() {
-                    let (r, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
-                    t::icon_at(
-                        ui,
-                        r.center(),
-                        if good { ic::CHECK } else { ic::WARN },
-                        14.0,
-                        if good { p.ok } else { p.warn },
-                    );
-                }
-                let resp = t::field(ui, &mut text, "owner/name", None, 230.0, Id::unique("repo"));
-                if resp.changed() {
-                    let clean = update::clean_repository(&text);
-                    if clean.is_some() || text.trim().is_empty() {
-                        s.change_cfg(|c| c.updates.repository = clean.unwrap_or_default());
-                        let mut u = s.update.lock();
-                        if matches!(
-                            *u,
-                            UpdateState::Available(_)
-                                | UpdateState::Failed(_)
-                                | UpdateState::UpToDate
-                        ) {
-                            *u = UpdateState::Idle;
-                        }
+        t::group(ui, "Checking", |ui| {
+            switch(
+                ui,
+                s,
+                "Check automatically",
+                "Once a day; nothing is downloaded until you choose",
+                |c| &mut c.updates.check,
+            );
+            switch(
+                ui,
+                s,
+                "Include test versions",
+                "Newer, but less tried",
+                |c| &mut c.updates.prereleases,
+            );
+            t::row(
+                ui,
+                "GitHub address",
+                if update::installs_from(&cfg.updates.repository, update::HOME_REPOSITORY) {
+                    "Where releases are published, as owner/name"
+                } else {
+                    "New versions from here are shown, not installed"
+                },
+                |ui| {
+                    let mut text = self
+                        .repo
+                        .clone()
+                        .unwrap_or_else(|| cfg.updates.repository.clone());
+                    let good = update::clean_repository(&text).is_some();
+                    if !text.trim().is_empty() {
+                        let (r, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+                        t::icon_at(
+                            ui,
+                            r.center(),
+                            if good { ic::CHECK } else { ic::WARN },
+                            14.0,
+                            if good { p.ok } else { p.warn },
+                        );
                     }
-                    self.repo = Some(text);
-                } else if resp.lost_focus() {
-                    self.repo = None;
-                }
-            },
-        );
+                    let resp =
+                        t::field(ui, &mut text, "owner/name", None, 200.0, Id::unique("repo"));
+                    if resp.changed() {
+                        let clean = update::clean_repository(&text);
+                        if clean.is_some() || text.trim().is_empty() {
+                            s.change_cfg(|c| c.updates.repository = clean.unwrap_or_default());
+                            let mut u = s.update.lock();
+                            if matches!(
+                                *u,
+                                UpdateState::Available(_)
+                                    | UpdateState::Failed(_)
+                                    | UpdateState::UpToDate
+                            ) {
+                                *u = UpdateState::Idle;
+                            }
+                        }
+                        self.repo = Some(text);
+                    } else if resp.lost_focus() {
+                        self.repo = None;
+                    }
+                },
+            );
+        });
         t::dim(
             ui,
-            "Every download is checked against GitHub's checksum before it can be installed.",
+            "Every download is checked against its published checksum before it is installed. \
+             Nothing installs unless you choose.",
         );
     }
 }
 
-/// The size of the round status mark on the update card, the same in every app.
-const MEDAL: f32 = 42.0;
+/// The size of the round status mark on the update card, the same in every app: with the
+/// card's padding it makes the card 56 high.
+const MEDAL: f32 = 32.0;
 
 /// The icon and colour of the update card's status mark.
 fn medal(state: &UpdateState) -> (char, Color32) {
@@ -913,13 +923,7 @@ fn slider(
     let mut v = *get(&mut c);
     let mut changed = false;
     t::row(ui, name, about, |ui| {
-        changed = ui
-            .add(
-                egui::Slider::new(&mut v, x.range)
-                    .logarithmic(x.log)
-                    .suffix(x.suffix),
-            )
-            .changed();
+        changed = t::slider(ui, &mut v, x.range, x.log, x.suffix, true, name);
     });
     if changed {
         s.change_cfg(|c| *get(c) = v);
@@ -927,36 +931,40 @@ fn slider(
 }
 
 fn general(ui: &mut Ui, s: &Arc<Shared>) {
-    if switch(
-        ui,
-        s,
-        "Start with Windows",
-        "Clipboard waits in the tray, ready for your shortcut",
-        |c| &mut c.general.start_with_windows,
-    ) && !s.demo
-    {
-        win::autostart(s.cfg().general.start_with_windows);
-    }
-    switch(
-        ui,
-        s,
-        "Start in the tray",
-        "Opens without showing the window",
-        |c| &mut c.general.start_hidden,
-    );
-    switch(
-        ui,
-        s,
-        "Keep running in the tray when closed",
-        "Off: the close button quits Clipboard",
-        |c| &mut c.general.close_to_tray,
-    );
-    t::row(
-        ui,
-        "Translate into",
-        "Language for the Translate button",
-        |ui| language_choice(ui, s),
-    );
+    t::group(ui, "Startup", |ui| {
+        if switch(
+            ui,
+            s,
+            "Start with Windows",
+            "Clipboard waits in the tray, ready for your shortcut",
+            |c| &mut c.general.start_with_windows,
+        ) && !s.demo
+        {
+            win::autostart(s.cfg().general.start_with_windows);
+        }
+        switch(
+            ui,
+            s,
+            "Start in the tray",
+            "Opens without showing the window",
+            |c| &mut c.general.start_hidden,
+        );
+        switch(
+            ui,
+            s,
+            "Keep running in the tray when closed",
+            "Off: the close button quits Clipboard",
+            |c| &mut c.general.close_to_tray,
+        );
+    });
+    t::group(ui, "Translate", |ui| {
+        t::row(
+            ui,
+            "Translate into",
+            "Language for the Translate button",
+            |ui| language_choice(ui, s),
+        );
+    });
 }
 
 /// The "Translate into" list, with a box on top to find a language by typing.
@@ -1094,60 +1102,66 @@ fn lock_again(ui: &mut Ui, s: &Arc<Shared>) {
 
 fn popup(ui: &mut Ui, s: &Arc<Shared>) {
     let cfg = s.cfg();
-    t::row(ui, "Open it", "Where Clipboard appears", |ui| {
-        let mut v = cfg.popup.place;
-        if t::segmented(
+    t::group(ui, "Window", |ui| {
+        t::row(ui, "Open it", "Where Clipboard appears", |ui| {
+            let mut v = cfg.popup.place;
+            if t::segmented(
+                ui,
+                &mut v,
+                &[
+                    (Place::Cursor, "At the pointer"),
+                    (Place::Center, "In the middle"),
+                    (Place::Last, "Last place"),
+                ],
+            ) {
+                s.change_cfg(|c| c.popup.place = v);
+            }
+        });
+        slider(ui, s, ("Width", ""), scale(360..=1200, " px"), |c| {
+            &mut c.popup.width
+        });
+        slider(ui, s, ("Height", ""), scale(320..=900, " px"), |c| {
+            &mut c.popup.height
+        });
+    });
+    t::group(ui, "List", |ui| {
+        switch(
             ui,
-            &mut v,
-            &[
-                (Place::Cursor, "At the pointer"),
-                (Place::Center, "In the middle"),
-                (Place::Last, "Last place"),
-            ],
-        ) {
-            s.change_cfg(|c| c.popup.place = v);
-        }
+            s,
+            "Show a preview",
+            "The whole clip beside the list",
+            |c| &mut c.popup.show_preview,
+        );
+        switch(
+            ui,
+            s,
+            "Compact list",
+            "More clips at a glance in Clipboard",
+            |c| &mut c.popup.compact,
+        );
+        switch(
+            ui,
+            s,
+            "Pinned clips first",
+            "Keeps them at the top of every list",
+            |c| &mut c.popup.pinned_first,
+        );
     });
-    switch(
-        ui,
-        s,
-        "Show a preview",
-        "The whole clip beside the list",
-        |c| &mut c.popup.show_preview,
-    );
-    switch(
-        ui,
-        s,
-        "Compact list",
-        "More clips at a glance in Clipboard",
-        |c| &mut c.popup.compact,
-    );
-    switch(
-        ui,
-        s,
-        "Pinned clips first",
-        "Keeps them at the top of every list",
-        |c| &mut c.popup.pinned_first,
-    );
-    switch(
-        ui,
-        s,
-        "Paste straight away",
-        "Off: choosing a clip only copies it",
-        |c| &mut c.popup.paste_on_select,
-    );
-    switch(
-        ui,
-        s,
-        "Plain text by default",
-        "Shift then pastes with formatting",
-        |c| &mut c.popup.plain_by_default,
-    );
-    slider(ui, s, ("Width", ""), scale(360..=1200, " px"), |c| {
-        &mut c.popup.width
-    });
-    slider(ui, s, ("Height", ""), scale(320..=900, " px"), |c| {
-        &mut c.popup.height
+    t::group(ui, "Pasting", |ui| {
+        switch(
+            ui,
+            s,
+            "Paste straight away",
+            "Off: choosing a clip only copies it",
+            |c| &mut c.popup.paste_on_select,
+        );
+        switch(
+            ui,
+            s,
+            "Plain text by default",
+            "Shift then pastes with formatting",
+            |c| &mut c.popup.plain_by_default,
+        );
     });
     t::group(ui, "Main window", |ui| {
         switch(
@@ -1165,6 +1179,7 @@ fn popup(ui: &mut Ui, s: &Arc<Shared>) {
             |c| &mut c.library.side_icons_only,
         );
     });
+    ui.add_space(8.0);
     if t::button(ui, Some(ic::PASTE), "Try Clipboard", ButtonLook::Primary).clicked() && !s.demo {
         win::show_popup(s);
     }
@@ -1294,7 +1309,7 @@ fn category_row(ui: &mut Ui, c: &cat::Category, up: bool, down: bool) -> Categor
 }
 
 fn appearance(ui: &mut Ui, s: &Arc<Shared>) {
-    t::group(ui, "", |ui| colours(ui, s));
+    t::group(ui, "Colours", |ui| colours(ui, s));
     t::group(ui, "Glass", |ui| glass(ui, s));
 }
 
@@ -1334,12 +1349,17 @@ fn colours(ui: &mut Ui, s: &Arc<Shared>) {
             }
         }
     });
-    t::row(ui, "Text size", "In every window", |ui| {
-        let mut v = cfg.appearance.font_size;
-        if t::stepper(ui, &mut v, FONT_SIZES, "text") {
-            s.change_cfg(|c| c.appearance.font_size = v);
-        }
-    });
+    t::row(
+        ui,
+        "Size",
+        "Of everything in the window, in percent",
+        |ui| {
+            let mut v = cfg.appearance.size;
+            if t::stepper(ui, &mut v, SIZE_PERCENT, SIZE_STEP, "%", "size") {
+                s.change_cfg(|c| c.appearance.size = v);
+            }
+        },
+    );
 }
 
 fn glass(ui: &mut Ui, s: &Arc<Shared>) {
@@ -1349,16 +1369,16 @@ fn glass(ui: &mut Ui, s: &Arc<Shared>) {
     } else {
         "Glass needs Windows 11 (22H2 or newer)"
     };
-    t::row(ui, "Kind", about, |ui| {
+    t::row(ui, "Glass", about, |ui| {
         let mut v = cfg.appearance.glass;
         if t::segmented(
             ui,
             &mut v,
             &[
-                (Glass::Off, "Off"),
                 (Glass::Acrylic, "Acrylic"),
                 (Glass::Mica, "Mica"),
                 (Glass::Tabbed, "Deep Mica"),
+                (Glass::Off, "Off"),
             ],
         ) {
             s.change_cfg(|c| c.appearance.glass = v);
@@ -1368,75 +1388,76 @@ fn glass(ui: &mut Ui, s: &Arc<Shared>) {
     let about = if off {
         "Choose a kind of glass first"
     } else {
-        "0 % is nearly solid, 100 % the clearest"
+        "0 is the clearest glass, 100 nearly solid"
     };
     t::row(ui, "See-through", about, |ui| {
-        // Saved as the tint over the glass, which is its opposite.
-        let mut v = 100 - cfg.appearance.tint;
-        let slider = egui::Slider::new(&mut v, 0..=100).suffix(" %");
-        if ui.add_enabled(!off, slider).changed() {
-            s.change_cfg(|c| c.appearance.tint = 100 - v);
+        let mut v = cfg.appearance.tint;
+        if t::slider(ui, &mut v, 0..=100, false, "", !off, "See-through") {
+            s.change_cfg(|c| c.appearance.tint = v);
         }
     });
 }
 
 fn history(ui: &mut Ui, s: &Arc<Shared>) {
-    slider(
-        ui,
-        s,
-        ("Keep at most", "Pinned clips and folders don't count"),
-        Scale {
-            log: true,
-            ..scale(20..=20000, " clips")
-        },
-        |c| &mut c.history.max_items,
-    );
-    t::row(
-        ui,
-        "Delete clips after",
-        "Counted from when they were last used",
-        |ui| {
-            let mut v = s.cfg().history.keep_days;
-            if t::segmented(
-                ui,
-                &mut v,
-                &[
-                    (0, "Never"),
-                    (7, "7 days"),
-                    (30, "30 days"),
-                    (90, "90 days"),
-                    (365, "1 year"),
-                ],
-            ) {
-                s.change_cfg(|c| c.history.keep_days = v);
-            }
-        },
-    );
-    t::heading(ui, "Record");
-    switch(
-        ui,
-        s,
-        "Text and links",
-        "With formatting, where there is any",
-        |c| &mut c.history.text,
-    );
-    switch(ui, s, "Pictures", "Screenshots and copied images", |c| {
-        &mut c.history.images
+    t::group(ui, "Keep", |ui| {
+        slider(
+            ui,
+            s,
+            ("Keep at most", "Pinned clips and folders don't count"),
+            Scale {
+                log: true,
+                ..scale(20..=20000, " clips")
+            },
+            |c| &mut c.history.max_items,
+        );
+        t::row(
+            ui,
+            "Delete clips after",
+            "Counted from when they were last used",
+            |ui| {
+                let mut v = s.cfg().history.keep_days;
+                if t::segmented(
+                    ui,
+                    &mut v,
+                    &[
+                        (0, "Never"),
+                        (7, "7 days"),
+                        (30, "30 days"),
+                        (90, "90 days"),
+                        (365, "1 year"),
+                    ],
+                ) {
+                    s.change_cfg(|c| c.history.keep_days = v);
+                }
+            },
+        );
     });
-    switch(
-        ui,
-        s,
-        "Files",
-        "The list of copied files, not their contents",
-        |c| &mut c.history.files,
-    );
-    slider(
-        ui,
-        s,
-        ("Largest picture", "Bigger ones are skipped"),
-        scale(1..=100, " MB"),
-        |c| &mut c.history.max_image_mb,
-    );
+    t::group(ui, "Record", |ui| {
+        switch(
+            ui,
+            s,
+            "Text and links",
+            "With formatting, where there is any",
+            |c| &mut c.history.text,
+        );
+        switch(ui, s, "Pictures", "Screenshots and copied images", |c| {
+            &mut c.history.images
+        });
+        switch(
+            ui,
+            s,
+            "Files",
+            "The list of copied files, not their contents",
+            |c| &mut c.history.files,
+        );
+        slider(
+            ui,
+            s,
+            ("Largest picture", "Bigger ones are skipped"),
+            scale(1..=100, " MB"),
+            |c| &mut c.history.max_image_mb,
+        );
+    });
 }
 
 fn data(ui: &mut Ui, s: &Arc<Shared>) {
@@ -1542,14 +1563,17 @@ fn data(ui: &mut Ui, s: &Arc<Shared>) {
     );
 }
 
+/// The big mark and name at the top of About.
+const ABOUT_MARK: f32 = 48.0;
+
 fn about_page(ui: &mut Ui, s: &Arc<Shared>) {
     let p = &Pal::now();
     t::card(ui, |ui| {
         ui.horizontal(|ui| {
-            let (r, _) = ui.allocate_exact_size(vec2(64.0, 64.0), Sense::hover());
-            crate::ui::library::logo(ui, r.shrink(6.0));
+            let (r, _) = ui.allocate_exact_size(vec2(ABOUT_MARK, ABOUT_MARK), Sense::hover());
+            crate::ui::library::logo(ui, r);
             ui.vertical(|ui| {
-                ui.add_space(6.0);
+                ui.spacing_mut().item_spacing.y = 2.0;
                 ui.label(
                     RichText::new("Clipboard")
                         .font(t::bold(p, 8.0))
@@ -1558,7 +1582,7 @@ fn about_page(ui: &mut Ui, s: &Arc<Shared>) {
                 t::dim(
                     ui,
                     format!(
-                        "Version {}  ·  a modern clipboard manager for Windows",
+                        "Version {}  \u{b7}  a modern clipboard manager for Windows",
                         update::VERSION
                     ),
                 );
@@ -1566,57 +1590,71 @@ fn about_page(ui: &mut Ui, s: &Arc<Shared>) {
         });
     });
     let repo = update::clean_repository(&s.cfg().updates.repository);
-    if let Some(repo) = repo {
+    t::group(ui, "", |ui| {
+        if let Some(repo) = &repo {
+            t::row(
+                ui,
+                "Source and releases",
+                &format!("github.com/{repo}"),
+                |ui| {
+                    if t::button(ui, Some(ic::OPEN), "Open", ButtonLook::Secondary).clicked() {
+                        win::open(&format!("https://github.com/{repo}"));
+                    }
+                },
+            );
+        }
+        let n = s.clips().len();
         t::row(
             ui,
-            "Source and releases",
-            &format!("github.com/{repo}"),
+            "Clips",
+            &format!("{n} clips in {} folders", s.folders().len()),
+            |_| {},
+        );
+    });
+    t::group(ui, "", |ui| {
+        t::row(ui, "Licence", "MIT", |ui| {
+            if t::button(ui, Some(ic::OPEN), "Open", ButtonLook::Secondary).clicked() {
+                open_beside_exe(LICENCE);
+            }
+        });
+        t::row(
+            ui,
+            "Third-party licences",
+            "The open-source parts Clipboard is built with",
             |ui| {
                 if t::button(ui, Some(ic::OPEN), "Open", ButtonLook::Secondary).clicked() {
-                    win::open(&format!("https://github.com/{repo}"));
+                    open_beside_exe(THIRD_PARTY);
                 }
             },
         );
-    }
-    let n = s.clips().len();
-    t::row(
-        ui,
-        "Clips",
-        &format!("{n} clips in {} folders", s.folders().len()),
-        |_| {},
-    );
-    t::row(ui, "Licence", "MIT", |ui| {
-        if t::button(ui, Some(ic::OPEN), "Open", ButtonLook::Secondary).clicked() {
-            open_beside_exe(LICENCE);
-        }
     });
-    t::row(
-        ui,
-        "Third-party licences",
-        "The open-source parts Clipboard is built with",
-        |ui| {
+    t::group(ui, "", |ui| {
+        t::row(ui, "Report a problem", "On GitHub", |ui| {
             if t::button(ui, Some(ic::OPEN), "Open", ButtonLook::Secondary).clicked() {
-                open_beside_exe(THIRD_PARTY);
+                let repo = repo.as_deref().unwrap_or(update::HOME_REPOSITORY);
+                win::open(&format!("https://github.com/{repo}/issues/new/choose"));
             }
-        },
-    );
-    t::row(
-        ui,
-        "Details for a report",
-        "Version and Windows build, to paste into a problem report",
-        |ui| {
-            if t::button(ui, None, "Copy", ButtonLook::Secondary).clicked() {
-                ui.ctx().copy_text(report_details(win::build_number()));
-                s.toast("Copied");
-            }
-        },
-    );
-    let dir = crate::crash::folder();
-    let crashes = crate::crash::count(&dir);
-    t::row(ui, "Crash reports", &crate::crash::summary(crashes), |ui| {
-        if crashes > 0 && t::button(ui, Some(ic::OPEN), "Open", ButtonLook::Secondary).clicked() {
-            win::open(&dir.display().to_string());
-        }
+        });
+        t::row(
+            ui,
+            "Details for a report",
+            "Nothing names your files, drives or folders",
+            |ui| {
+                if t::button(ui, None, "Copy", ButtonLook::Secondary).clicked() {
+                    ui.ctx().copy_text(report_details(win::build_number()));
+                    s.toast("Copied");
+                }
+            },
+        );
+        let dir = crate::crash::folder();
+        let crashes = crate::crash::count(&dir);
+        t::row(ui, "Crash reports", &crate::crash::rule(), |ui| {
+            ui.add_enabled_ui(crashes > 0, |ui| {
+                if t::button(ui, Some(ic::OPEN), "Open folder", ButtonLook::Secondary).clicked() {
+                    win::open(&dir.display().to_string());
+                }
+            });
+        });
     });
 }
 
@@ -1743,7 +1781,7 @@ mod tests {
 
     #[test]
     fn a_wide_window_centres_the_settings() {
-        assert_eq!(column(1820.0), (500.0, COLUMN_MAX));
+        assert_eq!(column(1820.0), (550.0, COLUMN_MAX));
     }
 
     fn release(version: &str) -> update::Release {

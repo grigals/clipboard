@@ -12,7 +12,7 @@ pub mod settings;
 pub mod setup;
 pub mod traymenu;
 
-use crate::engine::config::{Appearance, Config, Glass, ThemeMode};
+use crate::engine::config::{BASE_TEXT, Config, Glass, ThemeMode};
 use crate::engine::listing::Filter;
 use crate::engine::shared::Shared;
 use crate::engine::store::{Clip, Kind, parse_color};
@@ -189,7 +189,7 @@ impl Look {
     /// Returns whether anything changed.
     pub fn set(cfg: &Config, system_dark: bool, real_glass: bool) -> bool {
         let look = Look::of(cfg, system_dark, real_glass);
-        let size = cfg.appearance.font_size;
+        let size = BASE_TEXT;
         let mut now = CURRENT.write().unwrap_or_else(PoisonError::into_inner);
         if now
             .as_ref()
@@ -203,6 +203,22 @@ impl Look {
             pal: Pal::build(&look, size),
         });
         true
+    }
+}
+
+/// Where the window-wide zoom of a demo (`--scale`) is kept, so the Size setting multiplies it.
+pub fn demo_zoom_id() -> egui::Id {
+    egui::Id::unique("demo-zoom")
+}
+
+/// Makes everything in every window `percent` of its size: text and spacing alike.
+pub fn apply_size(ctx: &egui::Context, percent: u32) {
+    let base = ctx
+        .data(|d| d.get_temp::<f32>(demo_zoom_id()))
+        .unwrap_or(1.0);
+    let zoom = base * percent as f32 / 100.0;
+    if (ctx.zoom_factor() - zoom).abs() > 0.0005 {
+        ctx.set_zoom_factor(zoom);
     }
 }
 
@@ -222,7 +238,7 @@ impl Pal {
                     accent: DEFAULT_ACCENT,
                     tint: None,
                 };
-                (look, Pal::build(&look, Appearance::default().font_size))
+                (look, Pal::build(&look, BASE_TEXT))
             }
         }
     }
@@ -269,9 +285,9 @@ impl Pal {
                 Color32::from_rgb(82, 91, 112)
             },
             faint: if dark {
-                Color32::from_rgb(138, 146, 166)
+                Color32::from_rgb(146, 154, 174)
             } else {
-                Color32::from_rgb(112, 121, 142)
+                Color32::from_rgb(96, 105, 126)
             },
             card: if dark {
                 alpha(ink, 13 * n)
@@ -695,8 +711,12 @@ const ICON_BUTTON: f32 = 32.0;
 
 /// An icon button without a tooltip of its own; `name` is what screen readers say.
 pub fn icon_button_bare(ui: &mut Ui, ch: char, name: &str, color: Color32) -> Response {
+    icon_button_sized(ui, ICON_BUTTON, ch, name, color)
+}
+
+fn icon_button_sized(ui: &mut Ui, side: f32, ch: char, name: &str, color: Color32) -> Response {
     let p = &Pal::now();
-    let (r, resp) = ui.allocate_exact_size(Vec2::splat(ICON_BUTTON), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
     let hot = resp.hovered() || resp.has_focus();
     if hot {
         ui.painter().rect_filled(r, 8.0, p.card_hover);
@@ -901,13 +921,29 @@ pub fn keycap(ui: &mut Ui, text: &str) {
     ui.painter().galley(r.center() - g.size() / 2.0, g, p.dim);
 }
 
+/// Keys as caps: `Ctrl+Shift+V` is [Ctrl] + [Shift] + [V]; alternatives, written
+/// `F5 / F8`, are separate combinations joined by a weak slash.
 pub fn keycaps(ui: &mut Ui, keys: &str) {
+    let p = &Pal::now();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        for k in keys.split('+') {
-            keycap(ui, k);
+        for (n, combo) in keys.split(" / ").enumerate() {
+            if n > 0 {
+                key_joint(ui, p, "/");
+            }
+            for (i, k) in combo.split('+').enumerate() {
+                if i > 0 {
+                    key_joint(ui, p, "+");
+                }
+                keycap(ui, k.trim());
+            }
         }
     });
+}
+
+/// The weak `+` or `/` between caps.
+fn key_joint(ui: &mut Ui, p: &Pal, text: &str) {
+    ui.label(egui::RichText::new(text).font(body(p, -2.0)).color(p.faint));
 }
 
 /// A pill that filters the list.
@@ -947,12 +983,17 @@ pub fn chip(ui: &mut Ui, label: &str, dot: Option<Color32>, on_: bool) -> Respon
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// The window's title bar, as in NetScan: the bar is 44 high, the 22 px mark is centred
-/// 27 from the left edge and the name starts at 47.
-pub const TITLE_BAR: f32 = 44.0;
-pub const MARK: f32 = 22.0;
-pub const MARK_X: f32 = 27.0;
-pub const TITLE_X: f32 = 47.0;
+/// The window's title bar, the same in every window: 40 high, a 20 px mark whose left edge
+/// is 12 from the window's edge, and the name (13, semibold) 8 after the mark.
+pub const TITLE_BAR: f32 = 40.0;
+pub const MARK: f32 = 20.0;
+pub const MARK_LEFT: f32 = 12.0;
+pub const TITLE_X: f32 = MARK_LEFT + MARK + 8.0;
+pub const TITLE_SIZE: f32 = 13.0;
+/// A title button is this wide and as high as the bar.
+const CAPTION_WIDTH: f32 = 46.0;
+/// The window's corner, which the close button's hover fill follows.
+const CAPTION_CORNER: u8 = 8;
 
 /// How wide the side menu is, with names and with icons only.
 pub const SIDE_WIDTH: f32 = 224.0;
@@ -962,23 +1003,34 @@ const NAV_NAMED_WIDTH: f32 = 80.0;
 /// The middle of an entry's icon, from its left edge.
 const NAV_ICON_X: f32 = 22.0;
 
+/// How high the menu's head row is, and how large its name is (13, semibold).
+const SIDE_HEAD_HEIGHT: f32 = 36.0;
+const SIDE_HEAD_SIZE: f32 = 13.0;
+
 /// The button that folds the side menu, and the menu's name beside it.
 pub fn side_head(ui: &mut Ui, s: &Shared, name: &str) {
     let p = &Pal::now();
     let narrow = s.cfg().library.side_icons_only;
-    // In line with the icons below it.
-    ui.add_space(NAV_ICON_X - ICON_BUTTON / 2.0);
-    let tip = if narrow {
-        "Expand the menu (Ctrl+B)"
-    } else {
-        "Collapse the menu (Ctrl+B)"
-    };
-    if icon_button(ui, ic::MENU, tip).clicked() {
-        s.change_cfg(|c| c.library.side_icons_only = !narrow);
-    }
-    if !narrow {
-        ui.label(egui::RichText::new(name).font(bold(p, -2.0)).color(p.faint));
-    }
+    let size = vec2(ui.available_width(), SIDE_HEAD_HEIGHT);
+    ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+        // In line with the icons below it.
+        ui.add_space(NAV_ICON_X - ICON_BUTTON / 2.0);
+        let tip = if narrow {
+            "Expand the menu (Ctrl+B)"
+        } else {
+            "Collapse the menu (Ctrl+B)"
+        };
+        if icon_button(ui, ic::MENU, tip).clicked() {
+            s.change_cfg(|c| c.library.side_icons_only = !narrow);
+        }
+        if !narrow {
+            ui.label(
+                egui::RichText::new(name)
+                    .font(FontId::new(SIDE_HEAD_SIZE, semibold()))
+                    .color(p.text),
+            );
+        }
+    });
 }
 
 /// Names an entry that shows only its icon.
@@ -1264,26 +1316,52 @@ pub fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
     });
 }
 
+/// The hairline between two rows of one card, with the card's own padding on both sides.
 fn line_between(ui: &mut Ui) {
     let p = &Pal::now();
+    let gap = ui.spacing().item_spacing.y;
+    ui.add_space(ROW_PAD - gap);
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
     ui.painter()
         .hline(r.x_range(), r.center().y, Stroke::new(1.0, p.line));
+    ui.add_space(ROW_PAD - gap);
 }
 
-/// A whole number between a smaller and a larger button. `true` when it was changed.
-pub fn stepper(ui: &mut Ui, v: &mut f32, range: std::ops::RangeInclusive<f32>, name: &str) -> bool {
+/// Room above and below a row's words, as in a card of its own.
+const ROW_PAD: f32 = 12.0;
+/// What a row's words need at least: two lines (title and hint), or one.
+const ROW_TWO_LINES: f32 = 32.0;
+const ROW_ONE_LINE: f32 = 20.0;
+
+/// A flat [-] [value] [+] stepper. `unit` follows the number in the box. Returns whether
+/// the value changed.
+pub fn stepper(
+    ui: &mut Ui,
+    v: &mut u32,
+    range: std::ops::RangeInclusive<u32>,
+    step: u32,
+    unit: &str,
+    name: &str,
+) -> bool {
+    let p = &Pal::now();
     let mut to = *v;
     // Right to left, as in every settings row.
-    for (ch, what, by) in [(ic::ADD, "Larger", 1.0), (ic::REMOVE, "Smaller", -1.0)] {
-        let next = (v.round() + by).clamp(*range.start(), *range.end());
+    for (ch, what, up) in [(ic::ADD, "Larger", true), (ic::REMOVE, "Smaller", false)] {
+        let next = if up {
+            (*v + step).min(*range.end())
+        } else {
+            v.saturating_sub(step).max(*range.start())
+        };
         ui.add_enabled_ui(next != *v, |ui| {
-            if icon_button(ui, ch, &format!("{what} {name}")).clicked() {
+            if icon_button_sized(ui, STEPPER_BUTTON, ch, &format!("{what} {name}"), p.dim)
+                .on_hover_text(format!("{what} {name}"))
+                .clicked()
+            {
                 to = next;
             }
         });
-        if by > 0.0 {
-            keycap(ui, &v.to_string());
+        if up {
+            value_box(ui, p, &format!("{v} {unit}"));
         }
     }
     let changed = to != *v;
@@ -1291,28 +1369,183 @@ pub fn stepper(ui: &mut Ui, v: &mut f32, range: std::ops::RangeInclusive<f32>, n
     changed
 }
 
+/// A slider as every settings row has it: the value in a box on its left, then a 160 px
+/// track filled with the accent up to a round 16 px thumb. `on` false dims it and takes no
+/// input. Returns whether the value changed.
+pub fn slider(
+    ui: &mut Ui,
+    v: &mut u32,
+    range: std::ops::RangeInclusive<u32>,
+    log: bool,
+    suffix: &str,
+    on: bool,
+    name: &str,
+) -> bool {
+    let p = &Pal::now();
+    let (lo, hi) = (*range.start(), *range.end());
+    let along = |x: u32| {
+        if log {
+            let (a, b, x) = (
+                f64::from(lo.max(1)).ln(),
+                f64::from(hi).ln(),
+                f64::from(x.max(1)).ln(),
+            );
+            ((x - a) / (b - a)) as f32
+        } else {
+            (x - lo) as f32 / (hi - lo).max(1) as f32
+        }
+    };
+    let value_at = |k: f32| {
+        let k = f64::from(k.clamp(0.0, 1.0));
+        let x = if log {
+            let (a, b) = (f64::from(lo.max(1)).ln(), f64::from(hi).ln());
+            (a + (b - a) * k).exp()
+        } else {
+            f64::from(lo) + f64::from(hi - lo) * k
+        };
+        (x.round() as u32).clamp(lo, hi)
+    };
+    // Right to left: the track first, so the value lands on its left.
+    let sense = if on {
+        Sense::click_and_drag()
+    } else {
+        Sense::hover()
+    };
+    let (r, resp) = ui.allocate_exact_size(vec2(SLIDER_WIDTH, VALUE_BOX.y), sense);
+    let (x0, x1) = (
+        r.left() + SLIDER_THUMB / 2.0,
+        r.right() - SLIDER_THUMB / 2.0,
+    );
+    let mut to = *v;
+    if on {
+        if (resp.dragged() || resp.clicked())
+            && let Some(at) = resp.interact_pointer_pos()
+        {
+            to = value_at((at.x - x0) / (x1 - x0));
+        }
+        if resp.has_focus() {
+            let key = |k| ui.input(|i| i.key_pressed(k));
+            let more = key(egui::Key::ArrowRight) || key(egui::Key::ArrowUp);
+            let less = key(egui::Key::ArrowLeft) || key(egui::Key::ArrowDown);
+            let step = if log {
+                0.02
+            } else {
+                1.0 / (hi - lo).max(1) as f32
+            };
+            if more != less {
+                let k = along(*v) + if more { step } else { -step };
+                to = value_at(k);
+                if to == *v {
+                    to = if more {
+                        (*v + 1).min(hi)
+                    } else {
+                        v.saturating_sub(1).max(lo)
+                    };
+                }
+            }
+        }
+    }
+    let changed = to != *v;
+    *v = to;
+    let fade = |c: Color32| if on { c } else { c.gamma_multiply(0.4) };
+    let x = egui::lerp(x0..=x1, along(*v));
+    let y = r.center().y;
+    let painter = ui.painter().clone();
+    painter.rect_filled(
+        Rect::from_min_max(pos2(x0, y - 2.0), pos2(x1, y + 2.0)),
+        2.0,
+        fade(p.line.gamma_multiply(2.0)),
+    );
+    painter.rect_filled(
+        Rect::from_min_max(pos2(x0, y - 2.0), pos2(x, y + 2.0)),
+        2.0,
+        fade(p.accent),
+    );
+    if on && resp.has_focus() {
+        painter.circle_stroke(
+            pos2(x, y),
+            SLIDER_THUMB / 2.0 + 3.0,
+            Stroke::new(1.5, p.accent),
+        );
+    }
+    let thumb = if p.dark { p.text } else { Color32::WHITE };
+    painter.circle_filled(pos2(x, y), SLIDER_THUMB / 2.0, fade(thumb));
+    painter.circle_stroke(
+        pos2(x, y),
+        SLIDER_THUMB / 2.0,
+        Stroke::new(2.0, fade(p.accent)),
+    );
+    mark(&resp, name);
+    let shown = format!("{v}{suffix}");
+    let g = painter.layout_no_wrap(shown.clone(), body(p, 0.0), p.text);
+    let box_size = vec2(
+        g.size().x.max(SLIDER_VALUE_WIDTH - 20.0) + 20.0,
+        VALUE_BOX.y,
+    );
+    let (b, _) = ui.allocate_exact_size(box_size, Sense::hover());
+    ui.painter().rect(
+        b,
+        6.0,
+        fade(p.card),
+        Stroke::new(1.0, p.line),
+        StrokeKind::Inside,
+    );
+    let g = ui
+        .painter()
+        .layout_no_wrap(shown, body(p, 0.0), fade(p.text));
+    ui.painter().galley(b.center() - g.size() / 2.0, g, p.text);
+    changed
+}
+
+const SLIDER_WIDTH: f32 = 160.0;
+const SLIDER_THUMB: f32 = 16.0;
+const SLIDER_VALUE_WIDTH: f32 = 64.0;
+
+/// The stepper's buttons are this wide and tall; its value box is `VALUE_BOX` by the same height.
+const STEPPER_BUTTON: f32 = 30.0;
+const VALUE_BOX: Vec2 = Vec2::new(56.0, 30.0);
+
+/// The box that shows a stepper's or slider's value.
+fn value_box(ui: &mut Ui, p: &Pal, text: &str) {
+    let (r, _) = ui.allocate_exact_size(VALUE_BOX, Sense::hover());
+    ui.painter()
+        .rect(r, 6.0, p.card, Stroke::new(1.0, p.line), StrokeKind::Inside);
+    icon_text_centered(ui, r, text, p);
+}
+
+fn icon_text_centered(ui: &Ui, r: Rect, text: &str, p: &Pal) {
+    let g = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), body(p, 0.0), p.text);
+    ui.painter().galley(r.center() - g.size() / 2.0, g, p.text);
+}
+
 fn row_words(ui: &mut Ui, title: &str, about: &str, add: impl FnOnce(&mut Ui)) {
     let p = &Pal::now();
     ui.horizontal(|ui| {
         let full = ui.available_width();
-        ui.allocate_ui_with_layout(
-            vec2((full * 0.5).max(180.0), 38.0),
-            Layout::top_down(Align::Min),
-            |ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                if about.is_empty() {
-                    ui.add_space(8.0);
-                }
-                ui.label(egui::RichText::new(title).font(body(p, 0.0)).color(p.text));
-                if !about.is_empty() {
-                    ui.label(
-                        egui::RichText::new(about)
-                            .font(body(p, -2.0))
-                            .color(p.faint),
-                    );
-                }
-            },
-        );
+        let high = if about.is_empty() {
+            ROW_ONE_LINE
+        } else {
+            ROW_TWO_LINES
+        };
+        let layout = if about.is_empty() {
+            Layout::left_to_right(Align::Center)
+        } else {
+            Layout::top_down(Align::Min)
+        };
+        ui.allocate_ui_with_layout(vec2((full * 0.5).max(180.0), high), layout, |ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.set_min_height(high);
+            ui.label(egui::RichText::new(title).font(body(p, 0.0)).color(p.text));
+            if !about.is_empty() {
+                ui.label(
+                    egui::RichText::new(about)
+                        .font(body(p, -2.0))
+                        .color(p.faint),
+                );
+            }
+        });
         ui.with_layout(Layout::right_to_left(Align::Center), add);
     });
 }
@@ -1325,11 +1558,17 @@ pub fn progress(ui: &mut Ui, k: f32) {
     ui.painter().rect_filled(fill, 3.0, p.accent);
 }
 
+/// A section label: small, semibold and weak, 20 above and 8 below.
 pub fn heading(ui: &mut Ui, text: &str) {
     let p = &Pal::now();
-    ui.add_space(6.0);
-    ui.label(egui::RichText::new(text).font(bold(p, -1.0)).color(p.dim));
+    let gap = ui.spacing().item_spacing.y;
+    ui.add_space(SECTION_ABOVE - gap);
+    ui.label(egui::RichText::new(text).font(bold(p, -2.0)).color(p.dim));
+    ui.add_space(SECTION_BELOW - gap);
 }
+
+const SECTION_ABOVE: f32 = 20.0;
+const SECTION_BELOW: f32 = 8.0;
 
 pub fn dim(ui: &mut Ui, text: impl Into<String>) -> Response {
     let p = &Pal::now();
@@ -1644,8 +1883,29 @@ pub fn fit_picture(ui: &Ui, space: Rect, t: &egui::TextureHandle) {
 
 // ---------------------------------------------------------------- window frame
 
+/// The whole title bar across the top of `rect`: mark, name and the window's own buttons.
+/// `true` means close was pressed.
+pub fn title_bar(ui: &mut Ui, rect: Rect, title: &str, resizable: bool) -> bool {
+    let p = &Pal::now();
+    let bar = Rect::from_min_size(rect.min, Vec2::new(rect.width(), TITLE_BAR));
+    let close = caption_buttons(ui, bar, resizable);
+    let mark = Rect::from_min_size(
+        pos2(rect.left() + MARK_LEFT, bar.center().y - MARK / 2.0),
+        Vec2::splat(MARK),
+    );
+    crate::ui::library::logo(ui, mark);
+    ui.painter().text(
+        pos2(rect.left() + TITLE_X, bar.center().y),
+        Align2::LEFT_CENTER,
+        title,
+        FontId::new(TITLE_SIZE, semibold()),
+        p.text,
+    );
+    close
+}
+
 /// The window's own title buttons, right-aligned in `bar`. `true` means close was pressed.
-pub fn caption_buttons(ui: &mut Ui, bar: Rect, resizable: bool) -> bool {
+fn caption_buttons(ui: &mut Ui, bar: Rect, resizable: bool) -> bool {
     let p = &Pal::now();
     let ctx = ui.ctx().clone();
     let maxed = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
@@ -1659,8 +1919,8 @@ pub fn caption_buttons(ui: &mut Ui, bar: Rect, resizable: bool) -> bool {
     let mut close = false;
     let mut x = bar.right();
     let mut b = |ui: &mut Ui, ch: char, name: &str| -> bool {
-        x -= 46.0;
-        let r = Rect::from_min_size(pos2(x, bar.top()), Vec2::new(46.0, 34.0)).shrink(2.0);
+        x -= CAPTION_WIDTH;
+        let r = Rect::from_min_size(pos2(x, bar.top()), Vec2::new(CAPTION_WIDTH, bar.height()));
         let resp = ui.interact(r, ui.scope_id().with(name), Sense::click());
         mark(&resp, name);
         let red = ch == ic::CLOSE;
@@ -1670,7 +1930,15 @@ pub fn caption_buttons(ui: &mut Ui, bar: Rect, resizable: bool) -> bool {
             } else {
                 p.card_hover
             };
-            ui.painter().rect_filled(r, 7.0, fill);
+            let corner = if red {
+                CornerRadius {
+                    ne: CAPTION_CORNER,
+                    ..CornerRadius::ZERO
+                }
+            } else {
+                CornerRadius::ZERO
+            };
+            ui.painter().rect_filled(r, corner, fill);
         }
         icon_at(
             ui,
@@ -1766,8 +2034,8 @@ mod tests {
     }
 
     #[test]
-    fn the_default_text_size_is_fourteen() {
-        assert_eq!(Config::default().appearance.font_size, 14.0);
+    fn the_default_size_is_one_hundred_percent() {
+        assert_eq!(Config::default().appearance.size, 100);
     }
     fn frame(ctx: &egui::Context, s: &Arc<Shared>, lib: &mut library::Library, events: Vec<Event>) {
         Look::set(&s.cfg(), true, true);
@@ -1912,20 +2180,69 @@ mod tests {
         let mut cfg = Config::default();
         cfg.appearance.theme = ThemeMode::Dark;
         cfg.appearance.accent = "#E8618C".into();
-        cfg.appearance.font_size = 15.0;
         let look = Look::of(&cfg, false, true);
         assert_eq!(look.accent, Color32::from_rgb(0xE8, 0x61, 0x8C));
         assert!(look.dark && look.tint.is_some());
         assert_eq!(Look::of(&cfg, false, false).tint, None);
-        let pal = Pal::build(&look, 15.0);
-        assert_eq!((pal.accent, pal.size, pal.glass), (look.accent, 15.0, true));
+        let pal = Pal::build(&look, BASE_TEXT);
+        assert_eq!(
+            (pal.accent, pal.size, pal.glass),
+            (look.accent, BASE_TEXT, true)
+        );
+    }
+
+    /// WCAG contrast of `fg` over `bg`.
+    fn contrast(fg: Color32, bg: Color32) -> f32 {
+        let lin = |c: u8| {
+            let c = f32::from(c) / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        let l = |c: Color32| 0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b());
+        let (a, b) = (l(fg), l(bg));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    /// The colour `top` makes when laid over the opaque `under`. Colours are premultiplied.
+    fn over(top: Color32, under: Color32) -> Color32 {
+        let k = 1.0 - f32::from(top.a()) / 255.0;
+        let f = |t: u8, u: u8| (f32::from(t) + f32::from(u) * k).round().min(255.0) as u8;
+        Color32::from_rgb(
+            f(top.r(), under.r()),
+            f(top.g(), under.g()),
+            f(top.b(), under.b()),
+        )
+    }
+
+    #[test]
+    fn row_hints_read_at_four_and_a_half_to_one_on_a_card_in_both_themes() {
+        for dark in [true, false] {
+            let look = Look {
+                dark,
+                accent: DEFAULT_ACCENT,
+                tint: None,
+            };
+            let p = Pal::build(&look, BASE_TEXT);
+            // The card lies over the window; the window is opaque in the worst case.
+            let window = if dark {
+                p.solid
+            } else {
+                Color32::from_rgb(244, 246, 251)
+            };
+            let card = over(p.card, window);
+            let c = contrast(p.faint, card);
+            assert!(c >= 4.5, "dark={dark}: hint contrast {c:.2}");
+        }
     }
 
     #[test]
     fn without_glass_the_window_tint_is_half_way_over_the_spots() {
         let mut cfg = Config::default();
         cfg.appearance.tint = 100;
-        let size = cfg.appearance.font_size;
+        let size = BASE_TEXT;
         let glass = Pal::build(&Look::of(&cfg, true, true), size);
         let plain = Pal::build(&Look::of(&cfg, true, false), size);
         assert!(glass.glass && !plain.glass);
