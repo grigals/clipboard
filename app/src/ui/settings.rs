@@ -53,7 +53,7 @@ const PAGES: [(Page, char, &str, &str); 11] = [
         Page::Appearance,
         ic::BRUSH,
         "Appearance",
-        "Colours, glass and size",
+        "Theme, colours, glass and size",
     ),
     (
         Page::Popup,
@@ -915,13 +915,7 @@ fn slider(
     let mut v = *get(&mut c);
     let mut changed = false;
     t::row(ui, name, about, |ui| {
-        changed = ui
-            .add(
-                egui::Slider::new(&mut v, x.range)
-                    .logarithmic(x.log)
-                    .suffix(x.suffix),
-            )
-            .changed();
+        changed = t::slider(ui, &mut v, x.range, x.log, x.suffix, true, name);
     });
     if changed {
         s.change_cfg(|c| *get(c) = v);
@@ -1307,7 +1301,7 @@ fn category_row(ui: &mut Ui, c: &cat::Category, up: bool, down: bool) -> Categor
 }
 
 fn appearance(ui: &mut Ui, s: &Arc<Shared>) {
-    t::group(ui, "", |ui| colours(ui, s));
+    t::group(ui, "Colours", |ui| colours(ui, s));
     t::group(ui, "Glass", |ui| glass(ui, s));
 }
 
@@ -1367,16 +1361,16 @@ fn glass(ui: &mut Ui, s: &Arc<Shared>) {
     } else {
         "Glass needs Windows 11 (22H2 or newer)"
     };
-    t::row(ui, "Kind", about, |ui| {
+    t::row(ui, "Glass", about, |ui| {
         let mut v = cfg.appearance.glass;
         if t::segmented(
             ui,
             &mut v,
             &[
-                (Glass::Off, "Off"),
                 (Glass::Acrylic, "Acrylic"),
                 (Glass::Mica, "Mica"),
                 (Glass::Tabbed, "Deep Mica"),
+                (Glass::Off, "Off"),
             ],
         ) {
             s.change_cfg(|c| c.appearance.glass = v);
@@ -1386,14 +1380,12 @@ fn glass(ui: &mut Ui, s: &Arc<Shared>) {
     let about = if off {
         "Choose a kind of glass first"
     } else {
-        "0 % is nearly solid, 100 % the clearest"
+        "0 is the clearest glass, 100 nearly solid"
     };
     t::row(ui, "See-through", about, |ui| {
-        // Saved as the tint over the glass, which is its opposite.
-        let mut v = 100 - cfg.appearance.tint;
-        let slider = egui::Slider::new(&mut v, 0..=100).suffix(" %");
-        if ui.add_enabled(!off, slider).changed() {
-            s.change_cfg(|c| c.appearance.tint = 100 - v);
+        let mut v = cfg.appearance.tint;
+        if t::slider(ui, &mut v, 0..=100, false, "", !off, "See-through") {
+            s.change_cfg(|c| c.appearance.tint = v);
         }
     });
 }

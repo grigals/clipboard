@@ -1342,6 +1342,138 @@ pub fn stepper(
     changed
 }
 
+/// A slider as every settings row has it: the value in a box on its left, then a 160 px
+/// track filled with the accent up to a round 16 px thumb. `on` false dims it and takes no
+/// input. Returns whether the value changed.
+pub fn slider(
+    ui: &mut Ui,
+    v: &mut u32,
+    range: std::ops::RangeInclusive<u32>,
+    log: bool,
+    suffix: &str,
+    on: bool,
+    name: &str,
+) -> bool {
+    let p = &Pal::now();
+    let (lo, hi) = (*range.start(), *range.end());
+    let along = |x: u32| {
+        if log {
+            let (a, b, x) = (
+                f64::from(lo.max(1)).ln(),
+                f64::from(hi).ln(),
+                f64::from(x.max(1)).ln(),
+            );
+            ((x - a) / (b - a)) as f32
+        } else {
+            (x - lo) as f32 / (hi - lo).max(1) as f32
+        }
+    };
+    let value_at = |k: f32| {
+        let k = f64::from(k.clamp(0.0, 1.0));
+        let x = if log {
+            let (a, b) = (f64::from(lo.max(1)).ln(), f64::from(hi).ln());
+            (a + (b - a) * k).exp()
+        } else {
+            f64::from(lo) + f64::from(hi - lo) * k
+        };
+        (x.round() as u32).clamp(lo, hi)
+    };
+    // Right to left: the track first, so the value lands on its left.
+    let sense = if on {
+        Sense::click_and_drag()
+    } else {
+        Sense::hover()
+    };
+    let (r, resp) = ui.allocate_exact_size(vec2(SLIDER_WIDTH, VALUE_BOX.y), sense);
+    let (x0, x1) = (
+        r.left() + SLIDER_THUMB / 2.0,
+        r.right() - SLIDER_THUMB / 2.0,
+    );
+    let mut to = *v;
+    if on {
+        if (resp.dragged() || resp.clicked())
+            && let Some(at) = resp.interact_pointer_pos()
+        {
+            to = value_at((at.x - x0) / (x1 - x0));
+        }
+        if resp.has_focus() {
+            let key = |k| ui.input(|i| i.key_pressed(k));
+            let more = key(egui::Key::ArrowRight) || key(egui::Key::ArrowUp);
+            let less = key(egui::Key::ArrowLeft) || key(egui::Key::ArrowDown);
+            let step = if log {
+                0.02
+            } else {
+                1.0 / (hi - lo).max(1) as f32
+            };
+            if more != less {
+                let k = along(*v) + if more { step } else { -step };
+                to = value_at(k);
+                if to == *v {
+                    to = if more {
+                        (*v + 1).min(hi)
+                    } else {
+                        v.saturating_sub(1).max(lo)
+                    };
+                }
+            }
+        }
+    }
+    let changed = to != *v;
+    *v = to;
+    let fade = |c: Color32| if on { c } else { c.gamma_multiply(0.4) };
+    let x = egui::lerp(x0..=x1, along(*v));
+    let y = r.center().y;
+    let painter = ui.painter().clone();
+    painter.rect_filled(
+        Rect::from_min_max(pos2(x0, y - 2.0), pos2(x1, y + 2.0)),
+        2.0,
+        fade(p.line.gamma_multiply(2.0)),
+    );
+    painter.rect_filled(
+        Rect::from_min_max(pos2(x0, y - 2.0), pos2(x, y + 2.0)),
+        2.0,
+        fade(p.accent),
+    );
+    if on && resp.has_focus() {
+        painter.circle_stroke(
+            pos2(x, y),
+            SLIDER_THUMB / 2.0 + 3.0,
+            Stroke::new(1.5, p.accent),
+        );
+    }
+    let thumb = if p.dark { p.text } else { Color32::WHITE };
+    painter.circle_filled(pos2(x, y), SLIDER_THUMB / 2.0, fade(thumb));
+    painter.circle_stroke(
+        pos2(x, y),
+        SLIDER_THUMB / 2.0,
+        Stroke::new(2.0, fade(p.accent)),
+    );
+    mark(&resp, name);
+    let shown = format!("{v}{suffix}");
+    let g = painter.layout_no_wrap(shown.clone(), body(p, 0.0), p.text);
+    let box_size = vec2(
+        g.size().x.max(SLIDER_VALUE_WIDTH - 20.0) + 20.0,
+        VALUE_BOX.y,
+    );
+    let (b, _) = ui.allocate_exact_size(box_size, Sense::hover());
+    ui.painter().rect(
+        b,
+        6.0,
+        fade(p.card),
+        Stroke::new(1.0, p.line),
+        StrokeKind::Inside,
+    );
+    let g = ui
+        .painter()
+        .layout_no_wrap(shown, body(p, 0.0), fade(p.text));
+    ui.painter().galley(b.center() - g.size() / 2.0, g, p.text);
+    changed
+}
+
+const SLIDER_WIDTH: f32 = 160.0;
+const SLIDER_THUMB: f32 = 16.0;
+const SLIDER_VALUE_WIDTH: f32 = 64.0;
+
 /// The stepper's buttons are this wide and tall; its value box is `VALUE_BOX` by the same height.
 const STEPPER_BUTTON: f32 = 30.0;
 const VALUE_BOX: Vec2 = Vec2::new(56.0, 30.0);
