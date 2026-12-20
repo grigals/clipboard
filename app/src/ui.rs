@@ -12,7 +12,7 @@ pub mod settings;
 pub mod setup;
 pub mod traymenu;
 
-use crate::engine::config::{Appearance, Config, Glass, ThemeMode};
+use crate::engine::config::{BASE_TEXT, Config, Glass, ThemeMode};
 use crate::engine::listing::Filter;
 use crate::engine::shared::Shared;
 use crate::engine::store::{Clip, Kind, parse_color};
@@ -189,7 +189,7 @@ impl Look {
     /// Returns whether anything changed.
     pub fn set(cfg: &Config, system_dark: bool, real_glass: bool) -> bool {
         let look = Look::of(cfg, system_dark, real_glass);
-        let size = cfg.appearance.font_size;
+        let size = BASE_TEXT;
         let mut now = CURRENT.write().unwrap_or_else(PoisonError::into_inner);
         if now
             .as_ref()
@@ -203,6 +203,22 @@ impl Look {
             pal: Pal::build(&look, size),
         });
         true
+    }
+}
+
+/// Where the window-wide zoom of a demo (`--scale`) is kept, so the Size setting multiplies it.
+pub fn demo_zoom_id() -> egui::Id {
+    egui::Id::unique("demo-zoom")
+}
+
+/// Makes everything in every window `percent` of its size: text and spacing alike.
+pub fn apply_size(ctx: &egui::Context, percent: u32) {
+    let base = ctx
+        .data(|d| d.get_temp::<f32>(demo_zoom_id()))
+        .unwrap_or(1.0);
+    let zoom = base * percent as f32 / 100.0;
+    if (ctx.zoom_factor() - zoom).abs() > 0.0005 {
+        ctx.set_zoom_factor(zoom);
     }
 }
 
@@ -222,7 +238,7 @@ impl Pal {
                     accent: DEFAULT_ACCENT,
                     tint: None,
                 };
-                (look, Pal::build(&look, Appearance::default().font_size))
+                (look, Pal::build(&look, BASE_TEXT))
             }
         }
     }
@@ -269,9 +285,9 @@ impl Pal {
                 Color32::from_rgb(82, 91, 112)
             },
             faint: if dark {
-                Color32::from_rgb(138, 146, 166)
+                Color32::from_rgb(146, 154, 174)
             } else {
-                Color32::from_rgb(112, 121, 142)
+                Color32::from_rgb(96, 105, 126)
             },
             card: if dark {
                 alpha(ink, 13 * n)
@@ -695,8 +711,12 @@ const ICON_BUTTON: f32 = 32.0;
 
 /// An icon button without a tooltip of its own; `name` is what screen readers say.
 pub fn icon_button_bare(ui: &mut Ui, ch: char, name: &str, color: Color32) -> Response {
+    icon_button_sized(ui, ICON_BUTTON, ch, name, color)
+}
+
+fn icon_button_sized(ui: &mut Ui, side: f32, ch: char, name: &str, color: Color32) -> Response {
     let p = &Pal::now();
-    let (r, resp) = ui.allocate_exact_size(Vec2::splat(ICON_BUTTON), Sense::click());
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
     let hot = resp.hovered() || resp.has_focus();
     if hot {
         ui.painter().rect_filled(r, 8.0, p.card_hover);
@@ -1276,24 +1296,59 @@ fn line_between(ui: &mut Ui) {
         .hline(r.x_range(), r.center().y, Stroke::new(1.0, p.line));
 }
 
-/// A whole number between a smaller and a larger button. `true` when it was changed.
-pub fn stepper(ui: &mut Ui, v: &mut f32, range: std::ops::RangeInclusive<f32>, name: &str) -> bool {
+/// A flat [-] [value] [+] stepper. `unit` follows the number in the box. Returns whether
+/// the value changed.
+pub fn stepper(
+    ui: &mut Ui,
+    v: &mut u32,
+    range: std::ops::RangeInclusive<u32>,
+    step: u32,
+    unit: &str,
+    name: &str,
+) -> bool {
+    let p = &Pal::now();
     let mut to = *v;
     // Right to left, as in every settings row.
-    for (ch, what, by) in [(ic::ADD, "Larger", 1.0), (ic::REMOVE, "Smaller", -1.0)] {
-        let next = (v.round() + by).clamp(*range.start(), *range.end());
+    for (ch, what, up) in [(ic::ADD, "Larger", true), (ic::REMOVE, "Smaller", false)] {
+        let next = if up {
+            (*v + step).min(*range.end())
+        } else {
+            v.saturating_sub(step).max(*range.start())
+        };
         ui.add_enabled_ui(next != *v, |ui| {
-            if icon_button(ui, ch, &format!("{what} {name}")).clicked() {
+            if icon_button_sized(ui, STEPPER_BUTTON, ch, &format!("{what} {name}"), p.dim)
+                .on_hover_text(format!("{what} {name}"))
+                .clicked()
+            {
                 to = next;
             }
         });
-        if by > 0.0 {
-            keycap(ui, &v.to_string());
+        if up {
+            value_box(ui, p, &format!("{v} {unit}"));
         }
     }
     let changed = to != *v;
     *v = to;
     changed
+}
+
+/// The stepper's buttons are this wide and tall; its value box is `VALUE_BOX` by the same height.
+const STEPPER_BUTTON: f32 = 30.0;
+const VALUE_BOX: Vec2 = Vec2::new(56.0, 30.0);
+
+/// The box that shows a stepper's or slider's value.
+fn value_box(ui: &mut Ui, p: &Pal, text: &str) {
+    let (r, _) = ui.allocate_exact_size(VALUE_BOX, Sense::hover());
+    ui.painter()
+        .rect(r, 6.0, p.card, Stroke::new(1.0, p.line), StrokeKind::Inside);
+    icon_text_centered(ui, r, text, p);
+}
+
+fn icon_text_centered(ui: &Ui, r: Rect, text: &str, p: &Pal) {
+    let g = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), body(p, 0.0), p.text);
+    ui.painter().galley(r.center() - g.size() / 2.0, g, p.text);
 }
 
 fn row_words(ui: &mut Ui, title: &str, about: &str, add: impl FnOnce(&mut Ui)) {
@@ -1800,8 +1855,8 @@ mod tests {
     }
 
     #[test]
-    fn the_default_text_size_is_fourteen() {
-        assert_eq!(Config::default().appearance.font_size, 14.0);
+    fn the_default_size_is_one_hundred_percent() {
+        assert_eq!(Config::default().appearance.size, 100);
     }
     fn frame(ctx: &egui::Context, s: &Arc<Shared>, lib: &mut library::Library, events: Vec<Event>) {
         Look::set(&s.cfg(), true, true);
@@ -1946,20 +2001,69 @@ mod tests {
         let mut cfg = Config::default();
         cfg.appearance.theme = ThemeMode::Dark;
         cfg.appearance.accent = "#E8618C".into();
-        cfg.appearance.font_size = 15.0;
         let look = Look::of(&cfg, false, true);
         assert_eq!(look.accent, Color32::from_rgb(0xE8, 0x61, 0x8C));
         assert!(look.dark && look.tint.is_some());
         assert_eq!(Look::of(&cfg, false, false).tint, None);
-        let pal = Pal::build(&look, 15.0);
-        assert_eq!((pal.accent, pal.size, pal.glass), (look.accent, 15.0, true));
+        let pal = Pal::build(&look, BASE_TEXT);
+        assert_eq!(
+            (pal.accent, pal.size, pal.glass),
+            (look.accent, BASE_TEXT, true)
+        );
+    }
+
+    /// WCAG contrast of `fg` over `bg`.
+    fn contrast(fg: Color32, bg: Color32) -> f32 {
+        let lin = |c: u8| {
+            let c = f32::from(c) / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        let l = |c: Color32| 0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b());
+        let (a, b) = (l(fg), l(bg));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    /// The colour `top` makes when laid over the opaque `under`. Colours are premultiplied.
+    fn over(top: Color32, under: Color32) -> Color32 {
+        let k = 1.0 - f32::from(top.a()) / 255.0;
+        let f = |t: u8, u: u8| (f32::from(t) + f32::from(u) * k).round().min(255.0) as u8;
+        Color32::from_rgb(
+            f(top.r(), under.r()),
+            f(top.g(), under.g()),
+            f(top.b(), under.b()),
+        )
+    }
+
+    #[test]
+    fn row_hints_read_at_four_and_a_half_to_one_on_a_card_in_both_themes() {
+        for dark in [true, false] {
+            let look = Look {
+                dark,
+                accent: DEFAULT_ACCENT,
+                tint: None,
+            };
+            let p = Pal::build(&look, BASE_TEXT);
+            // The card lies over the window; the window is opaque in the worst case.
+            let window = if dark {
+                p.solid
+            } else {
+                Color32::from_rgb(244, 246, 251)
+            };
+            let card = over(p.card, window);
+            let c = contrast(p.faint, card);
+            assert!(c >= 4.5, "dark={dark}: hint contrast {c:.2}");
+        }
     }
 
     #[test]
     fn without_glass_the_window_tint_is_half_way_over_the_spots() {
         let mut cfg = Config::default();
         cfg.appearance.tint = 100;
-        let size = cfg.appearance.font_size;
+        let size = BASE_TEXT;
         let glass = Pal::build(&Look::of(&cfg, true, true), size);
         let plain = Pal::build(&Look::of(&cfg, true, false), size);
         assert!(glass.glass && !plain.glass);

@@ -2,7 +2,7 @@
 
 use crate::engine::categories as cat;
 use crate::engine::config::{
-    Action, Config, FONT_SIZES, Glass, MAX_OPEN_KEYS, Place, Slot, ThemeMode,
+    Action, Config, Glass, MAX_OPEN_KEYS, Place, SIZE_PERCENT, SIZE_STEP, Slot, ThemeMode,
 };
 use crate::engine::languages;
 use crate::engine::shared::Shared;
@@ -1334,12 +1334,17 @@ fn colours(ui: &mut Ui, s: &Arc<Shared>) {
             }
         }
     });
-    t::row(ui, "Text size", "In every window", |ui| {
-        let mut v = cfg.appearance.font_size;
-        if t::stepper(ui, &mut v, FONT_SIZES, "text") {
-            s.change_cfg(|c| c.appearance.font_size = v);
-        }
-    });
+    t::row(
+        ui,
+        "Size",
+        "Of everything in the window, in percent",
+        |ui| {
+            let mut v = cfg.appearance.size;
+            if t::stepper(ui, &mut v, SIZE_PERCENT, SIZE_STEP, "%", "size") {
+                s.change_cfg(|c| c.appearance.size = v);
+            }
+        },
+    );
 }
 
 fn glass(ui: &mut Ui, s: &Arc<Shared>) {
