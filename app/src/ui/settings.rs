@@ -384,7 +384,7 @@ impl Settings {
         let keys = &cfg.shortcuts;
         let problems = s.hotkey_problems.lock().clone();
         let mut set: Option<(Slot, String)> = None;
-        for (slot, name, about) in shortcut_rows(keys.popup.len()) {
+        let mut show = |ui: &mut Ui, (slot, name, about): (Slot, &str, &str)| {
             let k = keys.get(slot);
             let warning = if k.is_empty() {
                 None
@@ -434,12 +434,15 @@ impl Settings {
                     );
                     ui.add_space(24.0);
                 }
-                ui.scope(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    for part in k.split('+').rev() {
-                        t::keycap(ui, part);
-                    }
-                });
+                t::keycaps(ui, k);
+            });
+        };
+        let rows = shortcut_rows(keys.popup.len());
+        for (title, open) in [("Open", true), ("Actions", false)] {
+            t::group(ui, title, |ui| {
+                for row in rows.iter().filter(|r| (r.0.action == Action::Open) == open) {
+                    show(ui, *row);
+                }
             });
         }
         if let Some(slot) = self.recording {
@@ -464,31 +467,19 @@ impl Settings {
             }
             win::post(s, win::WM_REKEY);
         }
-        ui.add_space(6.0);
-        t::heading(ui, "Inside Clipboard");
-        t::card(ui, |ui| {
-            for (k, what) in [
-                ("Enter", "Paste the chosen clip"),
-                ("Shift+Enter", "Paste it as plain text"),
-                ("Ctrl+Enter", "Only copy it"),
-                ("Ctrl+1–9", "Paste one of the first nine"),
-                ("Tab", "Next list or folder"),
-                ("Ctrl+P", "Pin or unpin"),
-                ("Ctrl+E", "Edit in the library"),
-                ("Ctrl+Delete", "Delete"),
-                ("Esc", "Clear the search, then close"),
+        t::group(ui, "Inside Clipboard", |ui| {
+            for (what, k) in [
+                ("Paste the chosen clip", "Enter"),
+                ("Paste it as plain text", "Shift+Enter"),
+                ("Only copy it", "Ctrl+Enter"),
+                ("Paste one of the first nine", "Ctrl+1\u{2013}9"),
+                ("Next list or folder", "Tab"),
+                ("Pin or unpin", "Ctrl+P"),
+                ("Edit in the library", "Ctrl+E"),
+                ("Delete", "Ctrl+Delete"),
+                ("Clear the search, then close", "Esc"),
             ] {
-                ui.horizontal(|ui| {
-                    ui.allocate_ui_with_layout(
-                        vec2(150.0, 26.0),
-                        Layout::left_to_right(Align::Center),
-                        |ui| {
-                            ui.set_min_width(150.0);
-                            t::keycaps(ui, k)
-                        },
-                    );
-                    ui.label(RichText::new(what).color(p.dim));
-                });
+                t::row(ui, what, "", |ui| t::keycaps(ui, k));
             }
         });
     }
