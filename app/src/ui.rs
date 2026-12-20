@@ -947,12 +947,17 @@ pub fn chip(ui: &mut Ui, label: &str, dot: Option<Color32>, on_: bool) -> Respon
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// The window's title bar, as in NetScan: the bar is 44 high, the 22 px mark is centred
-/// 27 from the left edge and the name starts at 47.
-pub const TITLE_BAR: f32 = 44.0;
-pub const MARK: f32 = 22.0;
-pub const MARK_X: f32 = 27.0;
-pub const TITLE_X: f32 = 47.0;
+/// The window's title bar, the same in every window: 40 high, a 20 px mark whose left edge
+/// is 12 from the window's edge, and the name (13, semibold) 8 after the mark.
+pub const TITLE_BAR: f32 = 40.0;
+pub const MARK: f32 = 20.0;
+pub const MARK_LEFT: f32 = 12.0;
+pub const TITLE_X: f32 = MARK_LEFT + MARK + 8.0;
+pub const TITLE_SIZE: f32 = 13.0;
+/// A title button is this wide and as high as the bar.
+const CAPTION_WIDTH: f32 = 46.0;
+/// The window's corner, which the close button's hover fill follows.
+const CAPTION_CORNER: u8 = 8;
 
 /// How wide the side menu is, with names and with icons only.
 pub const SIDE_WIDTH: f32 = 224.0;
@@ -1644,8 +1649,29 @@ pub fn fit_picture(ui: &Ui, space: Rect, t: &egui::TextureHandle) {
 
 // ---------------------------------------------------------------- window frame
 
+/// The whole title bar across the top of `rect`: mark, name and the window's own buttons.
+/// `true` means close was pressed.
+pub fn title_bar(ui: &mut Ui, rect: Rect, title: &str, resizable: bool) -> bool {
+    let p = &Pal::now();
+    let bar = Rect::from_min_size(rect.min, Vec2::new(rect.width(), TITLE_BAR));
+    let close = caption_buttons(ui, bar, resizable);
+    let mark = Rect::from_min_size(
+        pos2(rect.left() + MARK_LEFT, bar.center().y - MARK / 2.0),
+        Vec2::splat(MARK),
+    );
+    crate::ui::library::logo(ui, mark);
+    ui.painter().text(
+        pos2(rect.left() + TITLE_X, bar.center().y),
+        Align2::LEFT_CENTER,
+        title,
+        FontId::new(TITLE_SIZE, semibold()),
+        p.text,
+    );
+    close
+}
+
 /// The window's own title buttons, right-aligned in `bar`. `true` means close was pressed.
-pub fn caption_buttons(ui: &mut Ui, bar: Rect, resizable: bool) -> bool {
+fn caption_buttons(ui: &mut Ui, bar: Rect, resizable: bool) -> bool {
     let p = &Pal::now();
     let ctx = ui.ctx().clone();
     let maxed = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
@@ -1659,8 +1685,8 @@ pub fn caption_buttons(ui: &mut Ui, bar: Rect, resizable: bool) -> bool {
     let mut close = false;
     let mut x = bar.right();
     let mut b = |ui: &mut Ui, ch: char, name: &str| -> bool {
-        x -= 46.0;
-        let r = Rect::from_min_size(pos2(x, bar.top()), Vec2::new(46.0, 34.0)).shrink(2.0);
+        x -= CAPTION_WIDTH;
+        let r = Rect::from_min_size(pos2(x, bar.top()), Vec2::new(CAPTION_WIDTH, bar.height()));
         let resp = ui.interact(r, ui.scope_id().with(name), Sense::click());
         mark(&resp, name);
         let red = ch == ic::CLOSE;
@@ -1670,7 +1696,15 @@ pub fn caption_buttons(ui: &mut Ui, bar: Rect, resizable: bool) -> bool {
             } else {
                 p.card_hover
             };
-            ui.painter().rect_filled(r, 7.0, fill);
+            let corner = if red {
+                CornerRadius {
+                    ne: CAPTION_CORNER,
+                    ..CornerRadius::ZERO
+                }
+            } else {
+                CornerRadius::ZERO
+            };
+            ui.painter().rect_filled(r, corner, fill);
         }
         icon_at(
             ui,
