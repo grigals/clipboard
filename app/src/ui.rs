@@ -1296,7 +1296,6 @@ fn line_between(ui: &mut Ui) {
         .hline(r.x_range(), r.center().y, Stroke::new(1.0, p.line));
 }
 
-/// A whole number between a smaller and a larger button. `true` when it was changed.
 /// A flat [-] [value] [+] stepper. `unit` follows the number in the box. Returns whether
 /// the value changed.
 pub fn stepper(
