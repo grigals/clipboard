@@ -1546,14 +1546,17 @@ fn data(ui: &mut Ui, s: &Arc<Shared>) {
     );
 }
 
+/// The big mark and name at the top of About.
+const ABOUT_MARK: f32 = 48.0;
+
 fn about_page(ui: &mut Ui, s: &Arc<Shared>) {
     let p = &Pal::now();
     t::card(ui, |ui| {
         ui.horizontal(|ui| {
-            let (r, _) = ui.allocate_exact_size(vec2(64.0, 64.0), Sense::hover());
-            crate::ui::library::logo(ui, r.shrink(6.0));
+            let (r, _) = ui.allocate_exact_size(vec2(ABOUT_MARK, ABOUT_MARK), Sense::hover());
+            crate::ui::library::logo(ui, r);
             ui.vertical(|ui| {
-                ui.add_space(6.0);
+                ui.spacing_mut().item_spacing.y = 2.0;
                 ui.label(
                     RichText::new("Clipboard")
                         .font(t::bold(p, 8.0))
@@ -1562,7 +1565,7 @@ fn about_page(ui: &mut Ui, s: &Arc<Shared>) {
                 t::dim(
                     ui,
                     format!(
-                        "Version {}  ·  a modern clipboard manager for Windows",
+                        "Version {}  \u{b7}  a modern clipboard manager for Windows",
                         update::VERSION
                     ),
                 );
@@ -1570,57 +1573,71 @@ fn about_page(ui: &mut Ui, s: &Arc<Shared>) {
         });
     });
     let repo = update::clean_repository(&s.cfg().updates.repository);
-    if let Some(repo) = repo {
+    t::group(ui, "", |ui| {
+        if let Some(repo) = &repo {
+            t::row(
+                ui,
+                "Source and releases",
+                &format!("github.com/{repo}"),
+                |ui| {
+                    if t::button(ui, Some(ic::OPEN), "Open", ButtonLook::Secondary).clicked() {
+                        win::open(&format!("https://github.com/{repo}"));
+                    }
+                },
+            );
+        }
+        let n = s.clips().len();
         t::row(
             ui,
-            "Source and releases",
-            &format!("github.com/{repo}"),
+            "Clips",
+            &format!("{n} clips in {} folders", s.folders().len()),
+            |_| {},
+        );
+    });
+    t::group(ui, "", |ui| {
+        t::row(ui, "Licence", "MIT", |ui| {
+            if t::button(ui, Some(ic::OPEN), "Open", ButtonLook::Secondary).clicked() {
+                open_beside_exe(LICENCE);
+            }
+        });
+        t::row(
+            ui,
+            "Third-party licences",
+            "The open-source parts Clipboard is built with",
             |ui| {
                 if t::button(ui, Some(ic::OPEN), "Open", ButtonLook::Secondary).clicked() {
-                    win::open(&format!("https://github.com/{repo}"));
+                    open_beside_exe(THIRD_PARTY);
                 }
             },
         );
-    }
-    let n = s.clips().len();
-    t::row(
-        ui,
-        "Clips",
-        &format!("{n} clips in {} folders", s.folders().len()),
-        |_| {},
-    );
-    t::row(ui, "Licence", "MIT", |ui| {
-        if t::button(ui, Some(ic::OPEN), "Open", ButtonLook::Secondary).clicked() {
-            open_beside_exe(LICENCE);
-        }
     });
-    t::row(
-        ui,
-        "Third-party licences",
-        "The open-source parts Clipboard is built with",
-        |ui| {
+    t::group(ui, "", |ui| {
+        t::row(ui, "Report a problem", "On GitHub", |ui| {
             if t::button(ui, Some(ic::OPEN), "Open", ButtonLook::Secondary).clicked() {
-                open_beside_exe(THIRD_PARTY);
+                let repo = repo.as_deref().unwrap_or(update::HOME_REPOSITORY);
+                win::open(&format!("https://github.com/{repo}/issues/new/choose"));
             }
-        },
-    );
-    t::row(
-        ui,
-        "Details for a report",
-        "Version and Windows build, to paste into a problem report",
-        |ui| {
-            if t::button(ui, None, "Copy", ButtonLook::Secondary).clicked() {
-                ui.ctx().copy_text(report_details(win::build_number()));
-                s.toast("Copied");
-            }
-        },
-    );
-    let dir = crate::crash::folder();
-    let crashes = crate::crash::count(&dir);
-    t::row(ui, "Crash reports", &crate::crash::summary(crashes), |ui| {
-        if crashes > 0 && t::button(ui, Some(ic::OPEN), "Open", ButtonLook::Secondary).clicked() {
-            win::open(&dir.display().to_string());
-        }
+        });
+        t::row(
+            ui,
+            "Details for a report",
+            "Nothing names your files, drives or folders",
+            |ui| {
+                if t::button(ui, None, "Copy", ButtonLook::Secondary).clicked() {
+                    ui.ctx().copy_text(report_details(win::build_number()));
+                    s.toast("Copied");
+                }
+            },
+        );
+        let dir = crate::crash::folder();
+        let crashes = crate::crash::count(&dir);
+        t::row(ui, "Crash reports", &crate::crash::rule(), |ui| {
+            ui.add_enabled_ui(crashes > 0, |ui| {
+                if t::button(ui, Some(ic::OPEN), "Open folder", ButtonLook::Secondary).clicked() {
+                    win::open(&dir.display().to_string());
+                }
+            });
+        });
     });
 }
 
