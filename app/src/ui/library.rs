@@ -7,7 +7,7 @@ use crate::engine::store::{Clip, Folder, Kind, parse_color};
 use crate::engine::textops::{OPS, percent};
 use crate::engine::update::UpdateState;
 use crate::ui::settings::{Page, Settings};
-use crate::ui::{self as t, COLORS, Look, Pal, Pictures, ic};
+use crate::ui::{self as t, ButtonLook, COLORS, Pal, Pictures, ic};
 use crate::win;
 use egui::{
     Align, Align2, Color32, ColorImage, Id, Key, Layout, Modifiers, Rect, RichText, Sense, Stroke,
@@ -89,9 +89,10 @@ impl Library {
     }
 
     /// `true` when the window's close button was pressed.
-    pub fn ui(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal, rect: Rect) -> bool {
+    pub fn ui(&mut self, ui: &mut Ui, s: &Arc<Shared>, rect: Rect) -> bool {
+        let p = &Pal::now();
         let bar = Rect::from_min_size(rect.min, vec2(rect.width(), t::TITLE_BAR));
-        let close = t::caption_buttons(ui, p, bar.shrink2(vec2(4.0, 4.0)), true);
+        let close = t::caption_buttons(ui, bar.shrink2(vec2(4.0, 4.0)), true);
         let mark = Rect::from_center_size(
             pos2(rect.left() + t::MARK_X, bar.center().y),
             Vec2::splat(t::MARK),
@@ -116,22 +117,22 @@ impl Library {
         );
         let main = Rect::from_min_max(pos2(side.right(), bar.bottom()), rect.max);
         if let Some(mut st) = self.settings.take() {
-            let back = st.ui(ui, s, p, side, main);
+            let back = st.ui(ui, s, side, main);
             if !back {
                 self.settings = Some(st);
             }
         } else if s.locked() {
             let all = Rect::from_min_max(side.min, main.max);
-            t::lock_screen(ui, s, p, all, &mut self.password);
+            t::lock_screen(ui, s, all, &mut self.password);
         } else {
             if ui.input(|i| !i.events.is_empty()) {
                 s.used_now();
             }
-            self.side(ui, s, p, side);
-            self.content(ui, s, p, main);
+            self.side(ui, s, side);
+            self.content(ui, s, main);
         }
-        self.dialogs(ui, s, p);
-        toast(ui, s, p, rect);
+        self.dialogs(ui, s);
+        toast(ui, s, rect);
         close
     }
 
@@ -168,7 +169,8 @@ impl Library {
         }));
     }
 
-    fn side(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal, r: Rect) {
+    fn side(&mut self, ui: &mut Ui, s: &Arc<Shared>, r: Rect) {
+        let p = &Pal::now();
         let cfg = s.cfg();
         let foot_h = 92.0;
         let inner = Rect::from_min_max(
@@ -182,21 +184,21 @@ impl Library {
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     ui.horizontal(|ui| {
-                        t::side_head(ui, s, p, "Categories");
+                        t::side_head(ui, s, "Categories");
                         if cfg.library.side_icons_only {
                             return;
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = 0.0;
-                            if t::icon_button(ui, p, ic::ADD, "New folder").clicked() {
+                            if t::icon_button(ui, ic::ADD, "New folder").clicked() {
                                 self.new_folder(s);
                             }
-                            if t::icon_button(ui, p, ic::SORT, "Show, hide and arrange").clicked() {
+                            if t::icon_button(ui, ic::SORT, "Show, hide and arrange").clicked() {
                                 self.settings = Some(Settings::at(Page::Categories));
                             }
                         });
                     });
-                    self.categories(ui, s, p);
+                    self.categories(ui, s);
                 });
         });
         let foot = Rect::from_min_max(
@@ -208,21 +210,20 @@ impl Library {
             let incognito = cfg.privacy.incognito;
             let row = t::nav(
                 ui,
-                p,
                 ic::INCOGNITO,
                 t::incognito_label(incognito),
                 None,
                 false,
                 incognito.then_some(p.warn),
             );
-            if t::incognito_tip(row, p, incognito).clicked() {
+            if t::incognito_tip(row, incognito).clicked() {
                 s.change_cfg(|c| c.privacy.incognito = !incognito);
             }
             let waiting = matches!(
                 *s.update.lock(),
                 UpdateState::Available(_) | UpdateState::Ready(..)
             );
-            let resp = t::nav(ui, p, ic::SETTINGS, "Settings", None, false, None);
+            let resp = t::nav(ui, ic::SETTINGS, "Settings", None, false, None);
             let resp = t::nav_tip(resp, "Settings (Ctrl+,)", None);
             if waiting {
                 ui.painter().circle_filled(
@@ -245,7 +246,7 @@ impl Library {
         });
     }
 
-    fn categories(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+    fn categories(&mut self, ui: &mut Ui, s: &Arc<Shared>) {
         let clips = s.clips();
         let folders = s.folders();
         let list = cat::shown_with_clips(&s.cfg().categories, &folders);
@@ -258,7 +259,6 @@ impl Library {
             let tint = c.color.as_ref().map(|x| t::hex(x));
             let row = t::nav(
                 ui,
-                p,
                 t::category_icon(c.filter),
                 &c.name,
                 Some(count),
@@ -270,7 +270,7 @@ impl Library {
             if row.clicked() {
                 self.pick(c.filter);
             }
-            if let Some((key, after)) = t::reorder(ui, p, &row, &c.key, row.rect) {
+            if let Some((key, after)) = t::reorder(ui, &row, &c.key, row.rect) {
                 let before = if after { list.get(i + 1) } else { Some(c) };
                 s.change_cfg(|x| {
                     cat::move_before(
@@ -286,7 +286,7 @@ impl Library {
         if folders.is_empty() && !s.cfg().library.side_icons_only {
             ui.horizontal(|ui| {
                 ui.add_space(10.0);
-                t::dim(ui, p, "Add folders for clips you use often");
+                t::dim(ui, "Add folders for clips you use often");
             });
         }
     }
@@ -338,7 +338,8 @@ impl Library {
         self.multi.clear();
     }
 
-    fn content(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal, r: Rect) {
+    fn content(&mut self, ui: &mut Ui, s: &Arc<Shared>, r: Rect) {
+        let p = &Pal::now();
         let r = Rect::from_min_max(r.min + vec2(4.0, 0.0), r.max - vec2(12.0, 12.0));
         ui.painter().rect(
             r,
@@ -420,7 +421,6 @@ impl Library {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 t::field(
                     ui,
-                    p,
                     &mut self.q,
                     "Search",
                     Some(ic::SEARCH),
@@ -433,10 +433,10 @@ impl Library {
                 } else {
                     ("Compact list (Ctrl+M)", p.dim)
                 };
-                if t::icon_button_c(ui, p, ic::LIST, tip, ink).clicked() {
+                if t::icon_button_c(ui, ic::LIST, tip, ink).clicked() {
                     s.change_cfg(|c| c.library.compact = !compact);
                 }
-                let more = t::icon_button(ui, p, ic::MORE, "More");
+                let more = t::icon_button(ui, ic::MORE, "More");
                 egui::Popup::menu(&more).show(|ui| {
                     ui.set_min_width(200.0);
                     if ui.button("New clip").clicked() {
@@ -478,15 +478,15 @@ impl Library {
             self.keys(ui, s);
         }
         let body = Rect::from_min_max(pos2(inner.left(), head.bottom() + 10.0), inner.max);
-        self.clips(ui, s, p, body);
+        self.clips(ui, s, body);
         if self.multi.len() > 1 {
-            self.many(ui, s, p, right.shrink(20.0));
+            self.many(ui, s, right.shrink(20.0));
         } else if let Some(c) = self
             .sel
             .and_then(|id| self.list.all().iter().find(|c| c.id == id))
             .cloned()
         {
-            self.detail(ui, s, p, &c, right.shrink(20.0));
+            self.detail(ui, s, &c, right.shrink(20.0));
         } else {
             t::icon_at(
                 ui,
@@ -550,7 +550,8 @@ impl Library {
         }
     }
 
-    fn clips(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal, r: Rect) {
+    fn clips(&mut self, ui: &mut Ui, s: &Arc<Shared>, r: Rect) {
+        let p = &Pal::now();
         let n = self.list.len();
         if n == 0 {
             let text = if self.q.is_empty() {
@@ -616,7 +617,6 @@ impl Library {
                     let wide = Rect::from_min_max(cell.min, pos2(cell.right() + 16.0, cell.max.y));
                     crate::ui::popup::clip_row(
                         ui,
-                        p,
                         &c,
                         wide,
                         tex,
@@ -687,7 +687,8 @@ impl Library {
         }
     }
 
-    fn many(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal, r: Rect) {
+    fn many(&mut self, ui: &mut Ui, s: &Arc<Shared>, r: Rect) {
+        let p = &Pal::now();
         let ids = self.chosen();
         ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
             ui.label(
@@ -697,15 +698,21 @@ impl Library {
             );
             t::dim(
                 ui,
-                p,
                 "Work with all of them at once. Pictures are left out when text is joined.",
             );
             ui.add_space(10.0);
             ui.horizontal_wrapped(|ui| {
-                if t::button(ui, p, Some(ic::COPY), "Copy joined", Look::Primary).clicked() {
+                if t::button(ui, Some(ic::COPY), "Copy joined", ButtonLook::Primary).clicked() {
                     win::use_clips(s, &ids, true, false);
                 }
-                if t::button(ui, p, Some(ic::ADD), "Join into a new clip", Look::Quiet).clicked() {
+                if t::button(
+                    ui,
+                    Some(ic::ADD),
+                    "Join into a new clip",
+                    ButtonLook::Secondary,
+                )
+                .clicked()
+                {
                     let text = ids
                         .iter()
                         .filter_map(|&id| self.list.all().iter().find(|c| c.id == id))
@@ -728,17 +735,23 @@ impl Library {
                     self.sel = id;
                     self.to = id;
                 }
-                let m = t::button(ui, p, Some(ic::FOLDER), "Move to folder", Look::Quiet);
+                let m = t::button(
+                    ui,
+                    Some(ic::FOLDER),
+                    "Move to folder",
+                    ButtonLook::Secondary,
+                );
                 let folders = s.folders();
                 egui::Popup::menu(&m).show(|ui| folder_choices(ui, s, &ids, &folders));
-                if t::button(ui, p, Some(ic::DELETE), "Delete", Look::Danger).clicked() {
+                if t::button(ui, Some(ic::DELETE), "Delete", ButtonLook::Danger).clicked() {
                     self.ask = Some(Ask::DeleteClips(ids.clone()));
                 }
             });
         });
     }
 
-    fn detail(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal, c: &Clip, r: Rect) {
+    fn detail(&mut self, ui: &mut Ui, s: &Arc<Shared>, c: &Clip, r: Rect) {
+        let p = &Pal::now();
         if self.edit.as_ref().map(|e| e.0) != Some(c.id) {
             self.edit = Some((c.id, c.title.clone(), c.text.clone()));
         }
@@ -748,18 +761,18 @@ impl Library {
             ui.horizontal(|ui| {
                 let id = Id::unique(("title", c.id));
                 let w = ui.available_width() - 120.0;
-                if let Some((_, title, _)) = &mut self.edit && t::field(ui, p, title, "Add a title", Some(ic::RENAME), w, id).changed() {
+                if let Some((_, title, _)) = &mut self.edit && t::field(ui, title, "Add a title", Some(ic::RENAME), w, id).changed() {
                         s.with_store(|st| st.set_title(c.id, title.trim()));
                 }
                 ui.spacing_mut().item_spacing.x = 4.0;
-                let pin = t::icon_button_c(ui, p, if c.pinned { ic::UNPIN } else { ic::PIN }, if c.pinned { "Unpin" } else { "Pin" }, if c.pinned { p.accent } else { p.dim });
+                let pin = t::icon_button_c(ui, if c.pinned { ic::UNPIN } else { ic::PIN }, if c.pinned { "Unpin" } else { "Pin" }, if c.pinned { p.accent } else { p.dim });
                 if pin.clicked() {
                     s.with_store(|st| st.set_pinned(c.id, !c.pinned));
                 }
                 let mine = c.folder.and_then(|id| folders.iter().find(|f| f.id == id));
-                let m = t::icon_button_c(ui, p, ic::FOLDER, "Move to folder", mine.map_or(p.dim, |f| t::hex(&f.color)));
+                let m = t::icon_button_c(ui, ic::FOLDER, "Move to folder", mine.map_or(p.dim, |f| t::hex(&f.color)));
                 egui::Popup::menu(&m).show(|ui| folder_choices(ui, s, &[c.id], &folders));
-                if t::icon_button(ui, p, ic::DELETE, "Delete").clicked() {
+                if t::icon_button(ui, ic::DELETE, "Delete").clicked() {
                     self.ask = Some(Ask::DeleteClips(vec![c.id]));
                 }
             });
@@ -772,7 +785,7 @@ impl Library {
                 if let Some(f) = c.folder.and_then(|id| folders.iter().find(|f| f.id == id)) {
                     line += &format!("  ·  in {}", f.name);
                 }
-                t::dim(ui, p, line);
+                t::dim(ui, line);
             });
             let foot = 48.0;
             let space = ui.available_rect_before_wrap();
@@ -785,7 +798,7 @@ impl Library {
                         t::fit_picture(ui, body.shrink(14.0), tex);
                     }
                 }
-                Kind::Files => self.files(ui, p, c, body.shrink(10.0)),
+                Kind::Files => self.files(ui, c, body.shrink(10.0)),
                 _ => {
                     let mut inner = body.shrink(14.0);
                     if let (Kind::Color, Some([a, b, d])) = (c.kind, parse_color(c.text.trim())) {
@@ -819,18 +832,18 @@ impl Library {
             }
             let bar = Rect::from_min_max(pos2(r.left(), r.bottom() - 38.0), r.max);
             ui.scope_builder(UiBuilder::new().max_rect(bar).layout(Layout::left_to_right(Align::Center)), |ui| {
-                if t::button(ui, p, Some(ic::COPY), "Copy", Look::Primary).clicked() {
+                if t::button(ui, Some(ic::COPY), "Copy", ButtonLook::Primary).clicked() {
                     win::use_clips(s, &[c.id], false, false);
                 }
                 match c.kind {
                     Kind::Text | Kind::Link | Kind::Color => {
-                        let m = t::button(ui, p, Some(ic::WAND), "Change text", Look::Quiet);
+                        let m = t::button(ui, Some(ic::WAND), "Change text", ButtonLook::Secondary);
                         egui::Popup::menu(&m).show(|ui| self.text_menu(ui, s, c));
-                        if c.kind == Kind::Link && t::button(ui, p, Some(ic::OPEN), "Open", Look::Quiet).clicked() {
+                        if c.kind == Kind::Link && t::button(ui, Some(ic::OPEN), "Open", ButtonLook::Secondary).clicked() {
                             win::open(c.text.trim());
                         }
                         if c.kind == Kind::Text {
-                            let b = t::button(ui, p, Some(ic::TRANSLATE), "Translate", Look::Quiet);
+                            let b = t::button(ui, Some(ic::TRANSLATE), "Translate", ButtonLook::Secondary);
                             if b.on_hover_text("Opens Google Translate in your browser with this text").clicked() {
                                 let text: String = c.text.chars().take(1500).collect();
                                 let to = percent(&s.cfg().general.translate_to);
@@ -839,17 +852,17 @@ impl Library {
                         }
                     }
                     Kind::Image => {
-                        if t::button(ui, p, Some(ic::DOWNLOAD), "Save picture", Look::Quiet).clicked() {
+                        if t::button(ui, Some(ic::DOWNLOAD), "Save picture", ButtonLook::Secondary).clicked() {
                             save_picture(s.clone(), c.id);
                         }
                     }
                     Kind::Files => {
-                        if t::button(ui, p, Some(ic::FOLDER), "Show in folder", Look::Quiet).clicked() && let Some(f) = c.text.lines().next() {
+                        if t::button(ui, Some(ic::FOLDER), "Show in folder", ButtonLook::Secondary).clicked() && let Some(f) = c.text.lines().next() {
                                 win::reveal(f);
                         }
                     }
                 }
-                if let Some((id, old)) = self.undo.clone() && id == c.id && t::button(ui, p, None, "Undo", Look::Quiet).clicked() {
+                if let Some((id, old)) = self.undo.clone() && id == c.id && t::button(ui, None, "Undo", ButtonLook::Secondary).clicked() {
                         s.with_store(|st| st.set_text(id, &old));
                         self.edit = None;
                         self.undo = None;
@@ -881,7 +894,8 @@ impl Library {
         }
     }
 
-    fn files(&self, ui: &mut Ui, p: &Pal, c: &Clip, r: Rect) {
+    fn files(&self, ui: &mut Ui, c: &Clip, r: Rect) {
+        let p = &Pal::now();
         ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
             egui::ScrollArea::vertical()
                 .id_salt(("files", c.id))
@@ -937,7 +951,8 @@ impl Library {
         });
     }
 
-    fn dialogs(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+    fn dialogs(&mut self, ui: &mut Ui, s: &Arc<Shared>) {
+        let p = &Pal::now();
         let Some(mut ask) = self.ask.take() else {
             return;
         };
@@ -952,32 +967,37 @@ impl Library {
                         "New folder".to_string(),
                         String::new(),
                         "Create",
-                        Look::Primary,
+                        ButtonLook::Primary,
                     ),
-                    Ask::Folder(_) => ("Edit folder".into(), String::new(), "Save", Look::Primary),
+                    Ask::Folder(_) => (
+                        "Edit folder".into(),
+                        String::new(),
+                        "Save",
+                        ButtonLook::Primary,
+                    ),
                     Ask::DeleteFolder(f) => (
                         format!("Delete “{}”?", f.name),
                         "The clips inside go back to your history.".into(),
                         "Delete",
-                        Look::Danger,
+                        ButtonLook::Danger,
                     ),
                     Ask::Clear => (
                         "Clear the history?".into(),
                         "Pinned clips and clips in folders stay. This can't be undone.".into(),
                         "Clear",
-                        Look::Danger,
+                        ButtonLook::Danger,
                     ),
                     Ask::DeleteClips(v) if v.len() == 1 => (
                         "Delete this clip?".into(),
                         "This can't be undone.".into(),
                         "Delete",
-                        Look::Danger,
+                        ButtonLook::Danger,
                     ),
                     Ask::DeleteClips(v) => (
                         format!("Delete {} clips?", v.len()),
                         "This can't be undone.".into(),
                         "Delete",
-                        Look::Danger,
+                        ButtonLook::Danger,
                     ),
                 };
                 ui.label(RichText::new(title).font(t::bold(p, 4.0)).color(p.text));
@@ -997,12 +1017,12 @@ impl Library {
                         ui.ctx()
                             .data_mut(|d| d.insert_temp(Id::unique("ask-open"), true));
                     }
-                    t::field(ui, p, &mut f.name, "Name", Some(ic::FOLDER), w, id);
+                    t::field(ui, &mut f.name, "Name", Some(ic::FOLDER), w, id);
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
                         for (c, name) in COLORS {
-                            if t::swatch(ui, p, c, name, f.color == c).clicked() {
+                            if t::swatch(ui, c, name, f.color == c).clicked() {
                                 f.color = c.into();
                             }
                         }
@@ -1013,13 +1033,13 @@ impl Library {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let enter = ui.input(|i| i.key_pressed(Key::Enter));
                     let b = ui
-                        .add_enabled_ui(ok, |ui| t::button(ui, p, None, yes, look))
+                        .add_enabled_ui(ok, |ui| t::button(ui, None, yes, look))
                         .inner;
                     if ok && (b.clicked() || enter) {
                         self.answer(s, &ask);
                         done = true;
                     }
-                    if t::button(ui, p, None, "Cancel", Look::Quiet).clicked() {
+                    if t::button(ui, None, "Cancel", ButtonLook::Secondary).clicked() {
                         done = true;
                     }
                 });
@@ -1169,7 +1189,8 @@ fn opaque_bounds(img: &RgbaImage) -> Option<(u32, u32, u32, u32)> {
     Some((x0, y0, x1 - x0 + 1, y1 - y0 + 1))
 }
 
-pub fn toast(ui: &Ui, s: &Arc<Shared>, p: &Pal, rect: Rect) {
+pub fn toast(ui: &Ui, s: &Arc<Shared>, rect: Rect) {
+    let p = &Pal::now();
     let Some((text, age)) = s.current_toast() else {
         return;
     };
