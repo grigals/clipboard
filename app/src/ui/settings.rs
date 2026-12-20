@@ -8,7 +8,7 @@ use crate::engine::languages;
 use crate::engine::shared::Shared;
 use crate::engine::update::{self, UpdateState};
 use crate::engine::vault::Method;
-use crate::ui::{self as t, Look, Pal, ic};
+use crate::ui::{self as t, ButtonLook, Pal, ic};
 use crate::win;
 use egui::{Align, Color32, Id, Layout, Rect, RichText, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 use std::sync::Arc;
@@ -166,13 +166,7 @@ impl Settings {
     }
 
     /// The pages by name, and the rows, that a search finds.
-    pub fn find(
-        &mut self,
-        ui: &mut Ui,
-        s: &Arc<Shared>,
-        p: &Pal,
-        query: &str,
-    ) -> Vec<(Page, t::Found)> {
+    pub fn find(&mut self, ui: &mut Ui, s: &Arc<Shared>, query: &str) -> Vec<(Page, t::Found)> {
         let mut hits = vec![];
         for (page, _, name, about) in PAGES {
             if t::matches(query, &[name, about]) {
@@ -183,7 +177,7 @@ impl Settings {
                 };
                 hits.push((page, f));
             }
-            for f in t::rows_of(ui, |ui| self.page_ui(ui, s, p, page)) {
+            for f in t::rows_of(ui, |ui| self.page_ui(ui, s, page)) {
                 let wanted = t::matches(query, &[&f.title, &f.about, &f.group]);
                 if wanted && !hits.iter().any(|(_, h)| *h == f) {
                     hits.push((page, f));
@@ -193,19 +187,19 @@ impl Settings {
         hits
     }
 
-    fn page_ui(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal, page: Page) {
+    fn page_ui(&mut self, ui: &mut Ui, s: &Arc<Shared>, page: Page) {
         match page {
-            Page::General => general(ui, s, p),
-            Page::Shortcuts => self.shortcuts(ui, s, p),
-            Page::Popup => popup(ui, s, p),
-            Page::Categories => categories(ui, s, p),
-            Page::Appearance => appearance(ui, s, p),
-            Page::History => history(ui, s, p),
-            Page::Privacy => self.privacy(ui, s, p),
-            Page::Lock => self.lock_page(ui, s, p),
-            Page::Updates => self.updates(ui, s, p),
-            Page::Data => data(ui, s, p),
-            Page::About => about_page(ui, s, p),
+            Page::General => general(ui, s),
+            Page::Shortcuts => self.shortcuts(ui, s),
+            Page::Popup => popup(ui, s),
+            Page::Categories => categories(ui, s),
+            Page::Appearance => appearance(ui, s),
+            Page::History => history(ui, s),
+            Page::Privacy => self.privacy(ui, s),
+            Page::Lock => self.lock_page(ui, s),
+            Page::Updates => self.updates(ui, s),
+            Page::Data => data(ui, s),
+            Page::About => about_page(ui, s),
         }
     }
 
@@ -216,14 +210,14 @@ impl Settings {
     }
 
     /// The search box, or in the narrow menu a button that makes room for it.
-    fn search_box(&mut self, ui: &mut Ui, s: &Shared, p: &Pal) {
+    fn search_box(&mut self, ui: &mut Ui, s: &Shared) {
         let id = Id::unique("settings-search");
         let find = !self.is_recording()
             && ui
                 .ctx()
                 .input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::F));
         if s.cfg().library.side_icons_only {
-            let row = t::nav(ui, p, ic::SEARCH, "Find a setting", None, false, None);
+            let row = t::nav(ui, ic::SEARCH, "Find a setting", None, false, None);
             if t::nav_tip(row, "Find a setting (Ctrl+F)", None).clicked() || find {
                 s.change_cfg(|c| c.library.side_icons_only = false);
                 ui.memory_mut(|m| m.request_focus(id));
@@ -236,7 +230,6 @@ impl Settings {
         let w = ui.available_width();
         let resp = t::field(
             ui,
-            p,
             &mut self.search,
             "Find a setting",
             Some(ic::SEARCH),
@@ -253,7 +246,7 @@ impl Settings {
     }
 
     /// What the search found, each opening its page.
-    fn results(&mut self, ui: &mut Ui, p: &Pal) {
+    fn results(&mut self, ui: &mut Ui) {
         let mut open = None;
         for (page, f) in &self.hits {
             let (_, ch, page_name, _) = PAGES
@@ -272,7 +265,7 @@ impl Settings {
             } else {
                 format!("{place}  \u{b7}  {}", f.about)
             };
-            if t::result(ui, p, ch, &f.title, &line).clicked() {
+            if t::result(ui, ch, &f.title, &line).clicked() {
                 open = Some((*page, f.title.clone()));
             }
         }
@@ -282,7 +275,8 @@ impl Settings {
     }
 
     /// `true` when the person goes back to the library.
-    pub fn ui(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal, side: Rect, main: Rect) -> bool {
+    pub fn ui(&mut self, ui: &mut Ui, s: &Arc<Shared>, side: Rect, main: Rect) -> bool {
+        let p = &Pal::now();
         let mut back = false;
         let before = self.page;
         ui.scope_builder(
@@ -292,18 +286,18 @@ impl Settings {
             )),
             |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
-                ui.horizontal(|ui| t::side_head(ui, s, p, "Settings"));
-                let row = t::nav(ui, p, ic::BACK, "Back to clips", None, false, None);
+                ui.horizontal(|ui| t::side_head(ui, s, "Settings"));
+                let row = t::nav(ui, ic::BACK, "Back to clips", None, false, None);
                 if t::nav_tip(row, "Back to clips", None).clicked() {
                     back = true;
                 }
                 ui.add_space(6.0);
-                self.search_box(ui, s, p);
+                self.search_box(ui, s);
                 ui.add_space(6.0);
                 let searching = !self.search.trim().is_empty();
                 for (page, ch, name, _) in PAGES {
                     let on = !searching && self.page == page;
-                    let row = t::nav(ui, p, ch, name, None, on, None);
+                    let row = t::nav(ui, ch, name, None, on, None);
                     if t::nav_tip(row, name, None).clicked() {
                         self.open(ui, page, None);
                     }
@@ -343,7 +337,7 @@ impl Settings {
         self.hits = if query.is_empty() {
             vec![]
         } else {
-            self.find(ui, s, p, &query)
+            self.find(ui, s, &query)
         };
         let found = match self.hits.len() {
             0 => format!("Nothing found for \u{201c}{query}\u{201d}"),
@@ -367,15 +361,15 @@ impl Settings {
                     let col = Rect::from_min_max(at, pos2(at.x + width, ui.max_rect().bottom()));
                     ui.scope_builder(UiBuilder::new().max_rect(col), |ui| {
                         ui.set_max_width(width);
-                        ui.label(RichText::new(name).font(t::bold(p, 9.0)).color(p.text));
+                        ui.label(RichText::new(name).font(t::bold(p, 8.0)).color(p.text));
                         if !about.is_empty() {
-                            t::dim(ui, p, about);
+                            t::dim(ui, about);
                         }
                         ui.add_space(8.0);
                         if query.is_empty() {
-                            self.page_ui(ui, s, p, self.page);
+                            self.page_ui(ui, s, self.page);
                         } else {
-                            self.results(ui, p);
+                            self.results(ui);
                         }
                         ui.add_space(20.0);
                     });
@@ -384,7 +378,8 @@ impl Settings {
         back
     }
 
-    fn shortcuts(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+    fn shortcuts(&mut self, ui: &mut Ui, s: &Arc<Shared>) {
+        let p = &Pal::now();
         let cfg = s.cfg();
         let keys = &cfg.shortcuts;
         let problems = s.hotkey_problems.lock().clone();
@@ -403,17 +398,16 @@ impl Settings {
                 None
             };
             let adding = slot.action == Action::Open && slot.n == keys.popup.len() && slot.n > 0;
-            t::row(ui, p, name, warning.unwrap_or(about), |ui| {
+            t::row(ui, name, warning.unwrap_or(about), |ui| {
                 if self.recording == Some(slot) {
-                    if t::button(ui, p, None, "Cancel", Look::Quiet).clicked() {
+                    if t::button(ui, None, "Cancel", ButtonLook::Secondary).clicked() {
                         self.recording = None;
                         win::post(s, win::WM_REKEY);
                     }
                     ui.label(RichText::new("Press the keys…").color(p.accent));
                     return;
                 }
-                if !k.is_empty()
-                    && t::icon_button(ui, p, ic::CLOSE, "Remove this shortcut").clicked()
+                if !k.is_empty() && t::icon_button(ui, ic::CLOSE, "Remove this shortcut").clicked()
                 {
                     set = Some((slot, String::new()));
                 }
@@ -422,7 +416,7 @@ impl Settings {
                     (true, true) => "Add keys",
                     (true, false) => "Set keys",
                 };
-                if t::button(ui, p, None, label, Look::Quiet).clicked() {
+                if t::button(ui, None, label, ButtonLook::Secondary).clicked() {
                     self.recording = Some(slot);
                     // The current shortcuts would fire instead of being recorded.
                     win::post(s, win::WM_PAUSE_KEYS);
@@ -443,7 +437,7 @@ impl Settings {
                 ui.scope(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     for part in k.split('+').rev() {
-                        t::keycap(ui, p, part);
+                        t::keycap(ui, part);
                     }
                 });
             });
@@ -471,8 +465,8 @@ impl Settings {
             win::post(s, win::WM_REKEY);
         }
         ui.add_space(6.0);
-        t::heading(ui, p, "Inside Clipboard");
-        t::card(ui, p, |ui| {
+        t::heading(ui, "Inside Clipboard");
+        t::card(ui, |ui| {
             for (k, what) in [
                 ("Enter", "Paste the chosen clip"),
                 ("Shift+Enter", "Paste it as plain text"),
@@ -490,7 +484,7 @@ impl Settings {
                         Layout::left_to_right(Align::Center),
                         |ui| {
                             ui.set_min_width(150.0);
-                            t::keycaps(ui, p, k)
+                            t::keycaps(ui, k)
                         },
                     );
                     ui.label(RichText::new(what).color(p.dim));
@@ -499,10 +493,10 @@ impl Settings {
         });
     }
 
-    fn lock_page(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+    fn lock_page(&mut self, ui: &mut Ui, s: &Arc<Shared>) {
         if s.locked() {
-            t::card(ui, p, |ui| {
-                t::dim(ui, p, "Unlock Clipboard to change these settings");
+            t::card(ui, |ui| {
+                t::dim(ui, "Unlock Clipboard to change these settings");
             });
             return;
         }
@@ -510,13 +504,11 @@ impl Settings {
         let mut pick = self.want.unwrap_or(now);
         t::row(
             ui,
-            p,
             "Protect saved clips",
             "Clips, pictures and the programs they came from, on disk",
             |ui| {
                 t::segmented(
                     ui,
-                    p,
                     &mut pick,
                     &[
                         (Method::Off, "Off"),
@@ -547,38 +539,38 @@ impl Settings {
                 "Encrypted with your own password. Clipboard locks again when you choose below"
             }
         };
-        t::card(ui, p, |ui| {
-            t::dim(ui, p, about);
+        t::card(ui, |ui| {
+            t::dim(ui, about);
         });
         if pick == Method::Password {
-            self.new_password(ui, s, p, now);
+            self.new_password(ui, s, now);
         }
         if now == Method::Password && self.want.is_none() {
-            lock_again(ui, s, p);
+            lock_again(ui, s);
         }
     }
 
     /// The two password boxes, for turning the password on or changing it.
-    fn new_password(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal, now: Method) {
+    fn new_password(&mut self, ui: &mut Ui, s: &Arc<Shared>, now: Method) {
+        let p = &Pal::now();
         let change = now == Method::Password;
         t::heading(
             ui,
-            p,
             if change {
                 "Change the password"
             } else {
                 "Password"
             },
         );
-        t::card(ui, p, |ui| {
+        t::card(ui, |ui| {
             let w = (ui.available_width() / 2.0 - 6.0).min(260.0);
             ui.horizontal(|ui| {
-                t::password_field(ui, p, &mut self.pw1, "New password", w, Id::unique("pw1"));
-                t::password_field(ui, p, &mut self.pw2, "Type it again", w, Id::unique("pw2"));
+                t::password_field(ui, &mut self.pw1, "New password", w, Id::unique("pw1"));
+                t::password_field(ui, &mut self.pw2, "Type it again", w, Id::unique("pw2"));
             });
             let problem = password_problem(&self.pw1, &self.pw2);
             ui.add_space(6.0);
-            t::dim(ui, p, problem.unwrap_or("Ready"));
+            t::dim(ui, problem.unwrap_or("Ready"));
             ui.label(
                 RichText::new(
                     "If you forget it, the clips can't be recovered by anyone. You can still \
@@ -595,11 +587,11 @@ impl Settings {
                 };
                 let go = ui
                     .add_enabled_ui(problem.is_none(), |ui| {
-                        t::button(ui, p, Some(ic::LOCK), label, Look::Primary)
+                        t::button(ui, Some(ic::LOCK), label, ButtonLook::Primary)
                     })
                     .inner
                     .clicked();
-                if !change && t::button(ui, p, None, "Cancel", Look::Quiet).clicked() {
+                if !change && t::button(ui, None, "Cancel", ButtonLook::Secondary).clicked() {
                     self.want = None;
                     self.pw1.clear();
                     self.pw2.clear();
@@ -613,11 +605,10 @@ impl Settings {
         });
     }
 
-    fn privacy(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+    fn privacy(&mut self, ui: &mut Ui, s: &Arc<Shared>) {
         switch(
             ui,
             s,
-            p,
             "Incognito",
             "Nothing you copy is saved until you turn this off",
             |c| &mut c.privacy.incognito,
@@ -625,7 +616,6 @@ impl Settings {
         switch(
             ui,
             s,
-            p,
             "Respect private copies",
             "Skips what password managers and browsers mark as private",
             |c| &mut c.privacy.honour_private,
@@ -633,19 +623,18 @@ impl Settings {
         switch(
             ui,
             s,
-            p,
             "Clear the history when Clipboard quits",
             "Pinned clips and folders stay",
             |c| &mut c.privacy.clear_on_exit,
         );
-        t::heading(ui, p, "Never record from these programs");
-        t::card(ui, p, |ui| {
+        t::heading(ui, "Never record from these programs");
+        t::card(ui, |ui| {
             let apps = s.cfg().privacy.excluded_apps.clone();
             let mut gone = None;
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                 for (i, a) in apps.iter().enumerate() {
-                    if t::chip(ui, p, &format!("{a}   ×"), None, false)
+                    if t::chip(ui, &format!("{a}   ×"), None, false)
                         .on_hover_text("Click to remove")
                         .clicked()
                     {
@@ -661,13 +650,15 @@ impl Settings {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 let id = Id::unique("new-app");
-                t::field(ui, p, &mut self.new_app, "program.exe", None, 240.0, id);
+                t::field(ui, &mut self.new_app, "program.exe", None, 240.0, id);
                 let name = self.new_app.trim().to_lowercase();
                 let ok = !name.is_empty() && !apps.contains(&name);
                 let enter = ui.memory(|m| m.had_focus_last_frame(id))
                     && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 let b = ui
-                    .add_enabled_ui(ok, |ui| t::button(ui, p, Some(ic::ADD), "Add", Look::Quiet))
+                    .add_enabled_ui(ok, |ui| {
+                        t::button(ui, Some(ic::ADD), "Add", ButtonLook::Secondary)
+                    })
                     .inner;
                 if ok && (b.clicked() || enter) {
                     let name = if name.ends_with(".exe") {
@@ -682,90 +673,61 @@ impl Settings {
         });
         t::dim(
             ui,
-            p,
             "Your clips stay on this computer. Clipboard only goes online to look for updates, or when you press Translate.",
         );
     }
 
-    fn updates(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+    fn updates(&mut self, ui: &mut Ui, s: &Arc<Shared>) {
+        let p = &Pal::now();
         let state = s.update.lock().clone();
         let cfg = s.cfg();
-        t::card(ui, p, |ui| {
+        t::card(ui, |ui| {
             ui.horizontal(|ui| {
-                let (ch, col) = match &state {
-                    UpdateState::UpToDate => (ic::CHECK, p.ok),
-                    UpdateState::Available(_)
-                    | UpdateState::Downloading(..)
-                    | UpdateState::Ready(..) => (ic::DOWNLOAD, p.accent),
-                    UpdateState::Failed(_) => (ic::WARN, p.warn),
-                    _ => (ic::SYNC, p.dim),
-                };
-                let (r, _) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::hover());
+                let (ch, col) = medal(&state);
+                let (r, _) = ui.allocate_exact_size(vec2(MEDAL, MEDAL), Sense::hover());
                 ui.painter()
-                    .circle_filled(r.center(), 21.0, t::alpha(col, 40));
+                    .circle_filled(r.center(), MEDAL / 2.0, t::alpha(col, 40));
                 t::icon_at(ui, r.center(), ch, 18.0, col);
                 ui.allocate_ui_with_layout(
-                    vec2((ui.available_width() - 190.0).max(160.0), 44.0),
+                    vec2((ui.available_width() - 190.0).max(160.0), MEDAL),
                     Layout::top_down(Align::Min),
                     |ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
-                        let (a, b) = match &state {
-                            UpdateState::Idle => (
-                                format!("Clipboard {}", update::VERSION),
-                                last_check(cfg.updates.last_check),
-                            ),
-                            UpdateState::Checking => {
-                                ("Looking for a new version…".into(), String::new())
-                            }
-                            UpdateState::UpToDate => (
-                                "You have the newest version".into(),
-                                format!("Clipboard {}", update::VERSION),
-                            ),
-                            UpdateState::Available(r) => (
-                                format!("Version {} is available", r.version),
-                                format!(
-                                    "You have {}  ·  {}",
-                                    update::VERSION,
-                                    t::size_text(r.size as i64)
-                                ),
-                            ),
-                            UpdateState::Downloading(r, k) => (
-                                format!("Downloading version {}", r.version),
-                                format!("{:.0} %", k * 100.0),
-                            ),
-                            UpdateState::Ready(r, _) => (
-                                format!("Version {} is ready", r.version),
-                                "Clipboard closes and opens again; your clips stay".into(),
-                            ),
-                            UpdateState::Failed(e) => ("That didn't work".into(), e.clone()),
-                        };
-                        ui.label(RichText::new(a).font(t::bold(p, 1.0)).color(p.text));
-                        ui.label(RichText::new(b).font(t::body(p, -1.5)).color(p.faint));
+                        let (a, b) = update_words(&state, cfg.updates.last_check);
+                        ui.label(RichText::new(a).font(t::bold(p, 0.0)).color(p.text));
+                        ui.label(RichText::new(b).font(t::body(p, -2.0)).color(p.faint));
                     },
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| match &state {
                     UpdateState::Available(r) if !r.can_install => {
-                        if t::button(ui, p, Some(ic::OPEN), "Open", Look::Primary).clicked() {
+                        if t::button(ui, Some(ic::OPEN), "Open", ButtonLook::Primary).clicked() {
                             win::open(&r.page);
                         }
                     }
                     UpdateState::Available(_) => {
-                        if t::button(ui, p, Some(ic::DOWNLOAD), "Download", Look::Primary).clicked()
+                        if t::button(ui, Some(ic::DOWNLOAD), "Download", ButtonLook::Primary)
+                            .clicked()
                         {
                             update::download(s);
                         }
                     }
                     UpdateState::Ready(..) => {
-                        if t::button(ui, p, Some(ic::SYNC), "Install now", Look::Primary).clicked()
+                        if t::button(ui, Some(ic::SYNC), "Install now", ButtonLook::Primary)
+                            .clicked()
                         {
                             update::install(s);
                         }
                     }
-                    UpdateState::Checking | UpdateState::Downloading(..) => {
-                        ui.spinner();
+                    UpdateState::Checking | UpdateState::Downloading(..) => {}
+                    UpdateState::Failed(_) => {
+                        if t::button(ui, Some(ic::SYNC), "Try again", ButtonLook::Primary).clicked()
+                        {
+                            update::check(s, true);
+                        }
                     }
-                    _ => {
-                        if t::button(ui, p, Some(ic::SYNC), "Check now", Look::Primary).clicked() {
+                    UpdateState::Idle | UpdateState::UpToDate => {
+                        if t::button(ui, Some(ic::SYNC), "Check now", ButtonLook::Primary).clicked()
+                        {
                             update::check(s, true);
                         }
                     }
@@ -773,7 +735,7 @@ impl Settings {
             });
             if let UpdateState::Downloading(_, k) = &state {
                 ui.add_space(6.0);
-                progress(ui, p, *k);
+                t::progress(ui, *k);
             }
             if let UpdateState::Available(r) | UpdateState::Ready(r, _) = &state {
                 if !r.notes.trim().is_empty() {
@@ -789,7 +751,6 @@ impl Settings {
         switch(
             ui,
             s,
-            p,
             "Check automatically",
             "Once a day; nothing is downloaded until you choose",
             |c| &mut c.updates.check,
@@ -797,14 +758,12 @@ impl Settings {
         switch(
             ui,
             s,
-            p,
             "Include test versions",
             "Newer, but less tried",
             |c| &mut c.updates.prereleases,
         );
         t::row(
             ui,
-            p,
             "GitHub address",
             if update::installs_from(&cfg.updates.repository, update::HOME_REPOSITORY) {
                 "Where releases are published, as owner/name"
@@ -827,15 +786,7 @@ impl Settings {
                         if good { p.ok } else { p.warn },
                     );
                 }
-                let resp = t::field(
-                    ui,
-                    p,
-                    &mut text,
-                    "owner/name",
-                    None,
-                    230.0,
-                    Id::unique("repo"),
-                );
+                let resp = t::field(ui, &mut text, "owner/name", None, 230.0, Id::unique("repo"));
                 if resp.changed() {
                     let clean = update::clean_repository(&text);
                     if clean.is_some() || text.trim().is_empty() {
@@ -858,9 +809,54 @@ impl Settings {
         );
         t::dim(
             ui,
-            p,
             "Every download is checked against GitHub's checksum before it can be installed.",
         );
+    }
+}
+
+/// The size of the round status mark on the update card, the same in every app.
+const MEDAL: f32 = 42.0;
+
+/// The icon and colour of the update card's status mark.
+fn medal(state: &UpdateState) -> (char, Color32) {
+    let p = &Pal::now();
+    match state {
+        UpdateState::UpToDate => (ic::CHECK, p.ok),
+        UpdateState::Available(_) | UpdateState::Downloading(..) | UpdateState::Ready(..) => {
+            (ic::DOWNLOAD, p.accent)
+        }
+        UpdateState::Failed(_) => (ic::WARN, p.warn),
+        UpdateState::Idle | UpdateState::Checking => (ic::SYNC, p.dim),
+    }
+}
+
+/// The two lines of the update card: what is going on, and a little more about it.
+fn update_words(state: &UpdateState, checked_at: i64) -> (String, String) {
+    let app = format!("Clipboard {}", update::VERSION);
+    match state {
+        UpdateState::Idle => (
+            "Not checked yet".into(),
+            if checked_at == 0 {
+                format!("You have {app}")
+            } else {
+                last_check(checked_at)
+            },
+        ),
+        UpdateState::Checking => ("Checking…".into(), String::new()),
+        UpdateState::UpToDate => ("You have the newest version".into(), app),
+        UpdateState::Available(r) => (
+            format!("{} is available", r.version),
+            format!("You have {app}"),
+        ),
+        UpdateState::Downloading(r, k) => (
+            format!("Downloading {}", r.version),
+            format!("{:.0} %", k * 100.0),
+        ),
+        UpdateState::Ready(r, _) => (
+            format!("{} is ready", r.version),
+            "Clipboard closes and opens again; your clips stay".into(),
+        ),
+        UpdateState::Failed(e) => ("That didn't work".into(), e.clone()),
     }
 }
 
@@ -872,17 +868,9 @@ fn last_check(at: i64) -> String {
     }
 }
 
-pub fn progress(ui: &mut Ui, p: &Pal, k: f32) {
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
-    ui.painter().rect_filled(r, 3.0, p.card_hover);
-    let fill = Rect::from_min_size(r.min, vec2(r.width() * k.clamp(0.0, 1.0), r.height()));
-    ui.painter().rect_filled(fill, 3.0, p.accent);
-}
-
 fn switch(
     ui: &mut Ui,
     s: &Arc<Shared>,
-    p: &Pal,
     name: &str,
     about: &str,
     get: impl Fn(&mut Config) -> &mut bool,
@@ -890,8 +878,8 @@ fn switch(
     let mut c = (*s.cfg()).clone();
     let mut v = *get(&mut c);
     let mut changed = false;
-    t::row(ui, p, name, about, |ui| {
-        changed = t::toggle(ui, p, &mut v, name).changed()
+    t::row(ui, name, about, |ui| {
+        changed = t::toggle(ui, &mut v, name).changed()
     });
     if changed {
         s.change_cfg(|c| *get(c) = v);
@@ -917,7 +905,6 @@ fn scale(range: std::ops::RangeInclusive<u32>, suffix: &'static str) -> Scale {
 fn slider(
     ui: &mut Ui,
     s: &Arc<Shared>,
-    p: &Pal,
     (name, about): (&str, &str),
     x: Scale,
     get: impl Fn(&mut Config) -> &mut u32,
@@ -925,7 +912,7 @@ fn slider(
     let mut c = (*s.cfg()).clone();
     let mut v = *get(&mut c);
     let mut changed = false;
-    t::row(ui, p, name, about, |ui| {
+    t::row(ui, name, about, |ui| {
         changed = ui
             .add(
                 egui::Slider::new(&mut v, x.range)
@@ -939,11 +926,10 @@ fn slider(
     }
 }
 
-fn general(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+fn general(ui: &mut Ui, s: &Arc<Shared>) {
     if switch(
         ui,
         s,
-        p,
         "Start with Windows",
         "Clipboard waits in the tray, ready for your shortcut",
         |c| &mut c.general.start_with_windows,
@@ -954,7 +940,6 @@ fn general(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     switch(
         ui,
         s,
-        p,
         "Start in the tray",
         "Opens without showing the window",
         |c| &mut c.general.start_hidden,
@@ -962,22 +947,20 @@ fn general(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     switch(
         ui,
         s,
-        p,
         "Keep running in the tray when closed",
         "Off: the close button quits Clipboard",
         |c| &mut c.general.close_to_tray,
     );
     t::row(
         ui,
-        p,
         "Translate into",
         "Language for the Translate button",
-        |ui| language_choice(ui, s, p),
+        |ui| language_choice(ui, s),
     );
 }
 
 /// The "Translate into" list, with a box on top to find a language by typing.
-fn language_choice(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+fn language_choice(ui: &mut Ui, s: &Arc<Shared>) {
     let now = s.cfg().general.translate_to.clone();
     let find_id = Id::unique("lang-find");
     let combo = egui::ComboBox::from_id_salt("lang")
@@ -990,7 +973,6 @@ fn language_choice(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
             let mut query: String = ui.data(|d| d.get_temp(find_id)).unwrap_or_default();
             let field = t::field(
                 ui,
-                p,
                 &mut query,
                 "Find a language",
                 Some(ic::SEARCH),
@@ -1005,7 +987,7 @@ fn language_choice(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
             let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let mut pick = enter.then(|| found.first().map(|l| l.code)).flatten();
             if found.is_empty() {
-                t::dim(ui, p, "No language found");
+                t::dim(ui, "No language found");
             }
             for l in found {
                 let text = if l.native == l.name {
@@ -1061,18 +1043,16 @@ fn password_problem(a: &str, b: &str) -> Option<&'static str> {
 }
 
 /// When a password-protected history locks again.
-fn lock_again(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
-    t::heading(ui, p, "Lock again");
+fn lock_again(ui: &mut Ui, s: &Arc<Shared>) {
+    t::heading(ui, "Lock again");
     t::row(
         ui,
-        p,
         "After this long without use",
         "Counted from the last time you used Clipboard or the library",
         |ui| {
             let mut v = s.cfg().lock.after_minutes;
             if t::segmented(
                 ui,
-                p,
                 &mut v,
                 &[
                     (5, "5 min"),
@@ -1089,7 +1069,6 @@ fn lock_again(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     switch(
         ui,
         s,
-        p,
         "When Windows locks",
         "Win+L, the screen saver or closing the lid",
         |c| &mut c.lock.on_windows_lock,
@@ -1097,31 +1076,28 @@ fn lock_again(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     switch(
         ui,
         s,
-        p,
         "When Clipboard restarts",
         "Off: remembered until you sign out of Windows or restart the PC",
         |c| &mut c.lock.on_restart,
     );
     t::row(
         ui,
-        p,
         "Lock now",
         "Clips copied while locked are saved after you unlock",
         |ui| {
-            if t::button(ui, p, Some(ic::LOCK), "Lock now", Look::Quiet).clicked() {
+            if t::button(ui, Some(ic::LOCK), "Lock now", ButtonLook::Secondary).clicked() {
                 s.lock_now();
             }
         },
     );
 }
 
-fn popup(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+fn popup(ui: &mut Ui, s: &Arc<Shared>) {
     let cfg = s.cfg();
-    t::row(ui, p, "Open it", "Where Clipboard appears", |ui| {
+    t::row(ui, "Open it", "Where Clipboard appears", |ui| {
         let mut v = cfg.popup.place;
         if t::segmented(
             ui,
-            p,
             &mut v,
             &[
                 (Place::Cursor, "At the pointer"),
@@ -1135,7 +1111,6 @@ fn popup(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     switch(
         ui,
         s,
-        p,
         "Show a preview",
         "The whole clip beside the list",
         |c| &mut c.popup.show_preview,
@@ -1143,7 +1118,6 @@ fn popup(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     switch(
         ui,
         s,
-        p,
         "Compact list",
         "More clips at a glance in Clipboard",
         |c| &mut c.popup.compact,
@@ -1151,7 +1125,6 @@ fn popup(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     switch(
         ui,
         s,
-        p,
         "Pinned clips first",
         "Keeps them at the top of every list",
         |c| &mut c.popup.pinned_first,
@@ -1159,7 +1132,6 @@ fn popup(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     switch(
         ui,
         s,
-        p,
         "Paste straight away",
         "Off: choosing a clip only copies it",
         |c| &mut c.popup.paste_on_select,
@@ -1167,23 +1139,38 @@ fn popup(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     switch(
         ui,
         s,
-        p,
         "Plain text by default",
         "Shift then pastes with formatting",
         |c| &mut c.popup.plain_by_default,
     );
-    slider(ui, s, p, ("Width", ""), scale(360..=1200, " px"), |c| {
+    slider(ui, s, ("Width", ""), scale(360..=1200, " px"), |c| {
         &mut c.popup.width
     });
-    slider(ui, s, p, ("Height", ""), scale(320..=900, " px"), |c| {
+    slider(ui, s, ("Height", ""), scale(320..=900, " px"), |c| {
         &mut c.popup.height
     });
-    if t::button(ui, p, Some(ic::PASTE), "Try Clipboard", Look::Primary).clicked() && !s.demo {
+    t::group(ui, "Main window", |ui| {
+        switch(
+            ui,
+            s,
+            "Compact list",
+            "One line for each clip (Ctrl+M)",
+            |c| &mut c.library.compact,
+        );
+        switch(
+            ui,
+            s,
+            "Icons only in the side menu",
+            "More room for your clips (Ctrl+B)",
+            |c| &mut c.library.side_icons_only,
+        );
+    });
+    if t::button(ui, Some(ic::PASTE), "Try Clipboard", ButtonLook::Primary).clicked() && !s.demo {
         win::show_popup(s);
     }
 }
 
-fn categories(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+fn categories(ui: &mut Ui, s: &Arc<Shared>) {
     let cfg = s.cfg();
     let folders = s.folders();
     let all = cat::arrange(&cfg.categories, &folders);
@@ -1191,7 +1178,7 @@ fn categories(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     ui.spacing_mut().item_spacing.y = 4.0;
     for (i, c) in all.iter().enumerate() {
         let row = ui
-            .push_id(&c.key, |ui| category_row(ui, p, c, i > 0, i < last))
+            .push_id(&c.key, |ui| category_row(ui, c, i > 0, i < last))
             .inner;
         if let Some(show) = row.show {
             s.change_cfg(|x| cat::set_hidden(&mut x.categories, &c.key, !show));
@@ -1199,7 +1186,7 @@ fn categories(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
         if let Some(down) = row.step {
             s.change_cfg(|x| cat::step(&mut x.categories, &folders, &all, &c.key, down));
         }
-        if let Some((key, after)) = t::reorder(ui, p, &row.grip, &c.key, row.rect) {
+        if let Some((key, after)) = t::reorder(ui, &row.grip, &c.key, row.rect) {
             let before = if after { all.get(i + 1) } else { Some(c) };
             s.change_cfg(|x| {
                 cat::move_before(
@@ -1214,10 +1201,16 @@ fn categories(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     ui.add_space(4.0);
     t::dim(
         ui,
-        p,
         "Drag them into any order. A hidden one only leaves the lists; its clips stay under All clips.",
     );
-    if t::button(ui, p, Some(ic::SYNC), "Usual order, show all", Look::Quiet).clicked() {
+    if t::button(
+        ui,
+        Some(ic::SYNC),
+        "Usual order, show all",
+        ButtonLook::Secondary,
+    )
+    .clicked()
+    {
         s.change_cfg(|x| x.categories = Default::default());
     }
 }
@@ -1230,7 +1223,8 @@ struct CategoryRow {
     show: Option<bool>,
 }
 
-fn category_row(ui: &mut Ui, p: &Pal, c: &cat::Category, up: bool, down: bool) -> CategoryRow {
+fn category_row(ui: &mut Ui, c: &cat::Category, up: bool, down: bool) -> CategoryRow {
+    let p = &Pal::now();
     const HEIGHT: f32 = 44.0;
     const CONTROLS: f32 = 150.0;
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::hover());
@@ -1274,7 +1268,7 @@ fn category_row(ui: &mut Ui, p: &Pal, c: &cat::Category, up: bool, down: bool) -
             ui.spacing_mut().item_spacing.x = 4.0;
             let mut on = !c.hidden;
             ui.add_enabled_ui(c.key != cat::ALL, |ui| {
-                if t::toggle(ui, p, &mut on, &format!("Show {}", c.name)).changed() {
+                if t::toggle(ui, &mut on, &format!("Show {}", c.name)).changed() {
                     show = Some(on);
                 }
             });
@@ -1284,7 +1278,7 @@ fn category_row(ui: &mut Ui, p: &Pal, c: &cat::Category, up: bool, down: bool) -
                 (up, ic::UP, "Move up", false),
             ] {
                 ui.add_enabled_ui(can, |ui| {
-                    if t::icon_button(ui, p, ch, tip).clicked() {
+                    if t::icon_button(ui, ch, tip).clicked() {
                         step = Some(dir);
                     }
                 });
@@ -1299,36 +1293,17 @@ fn category_row(ui: &mut Ui, p: &Pal, c: &cat::Category, up: bool, down: bool) -
     }
 }
 
-fn appearance(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
-    t::group(ui, p, "", |ui| colours(ui, s, p));
-    t::group(ui, p, "Glass", |ui| glass(ui, s, p));
-    t::group(ui, p, "Main window", |ui| {
-        switch(
-            ui,
-            s,
-            p,
-            "Compact list",
-            "One line for each clip (Ctrl+M)",
-            |c| &mut c.library.compact,
-        );
-        switch(
-            ui,
-            s,
-            p,
-            "Icons only in the side menu",
-            "More room for your clips (Ctrl+B)",
-            |c| &mut c.library.side_icons_only,
-        );
-    });
+fn appearance(ui: &mut Ui, s: &Arc<Shared>) {
+    t::group(ui, "", |ui| colours(ui, s));
+    t::group(ui, "Glass", |ui| glass(ui, s));
 }
 
-fn colours(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+fn colours(ui: &mut Ui, s: &Arc<Shared>) {
     let cfg = s.cfg();
-    t::row(ui, p, "Theme", "", |ui| {
+    t::row(ui, "Theme", "", |ui| {
         let mut v = cfg.appearance.theme;
         if t::segmented(
             ui,
-            p,
             &mut v,
             &[
                 (ThemeMode::System, "Same as Windows"),
@@ -1339,7 +1314,7 @@ fn colours(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
             s.change_cfg(|c| c.appearance.theme = v);
         }
     });
-    t::row(ui, p, "Accent colour", "Of what is chosen", |ui| {
+    t::row(ui, "Accent colour", "Of what is chosen", |ui| {
         let now = t::hex(&cfg.appearance.accent);
         let mut rgb = [now.r(), now.g(), now.b()];
         if ui
@@ -1354,31 +1329,30 @@ fn colours(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
         ui.spacing_mut().item_spacing.x = 4.0;
         for (c, name) in t::COLORS.iter().rev() {
             let chosen = cfg.appearance.accent.eq_ignore_ascii_case(c);
-            if t::swatch(ui, p, c, name, chosen).clicked() {
+            if t::swatch(ui, c, name, chosen).clicked() {
                 s.change_cfg(|x| x.appearance.accent = c.to_string());
             }
         }
     });
-    t::row(ui, p, "Text size", "In every window", |ui| {
+    t::row(ui, "Text size", "In every window", |ui| {
         let mut v = cfg.appearance.font_size;
-        if t::stepper(ui, p, &mut v, FONT_SIZES, "text") {
+        if t::stepper(ui, &mut v, FONT_SIZES, "text") {
             s.change_cfg(|c| c.appearance.font_size = v);
         }
     });
 }
 
-fn glass(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+fn glass(ui: &mut Ui, s: &Arc<Shared>) {
     let cfg = s.cfg();
     let about = if s.demo || win::can_glass() {
         "Acrylic blurs what is behind, Mica takes the wallpaper's colours"
     } else {
         "Glass needs Windows 11 (22H2 or newer)"
     };
-    t::row(ui, p, "Kind", about, |ui| {
+    t::row(ui, "Kind", about, |ui| {
         let mut v = cfg.appearance.glass;
         if t::segmented(
             ui,
-            p,
             &mut v,
             &[
                 (Glass::Off, "Off"),
@@ -1396,7 +1370,7 @@ fn glass(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     } else {
         "0 % is nearly solid, 100 % the clearest"
     };
-    t::row(ui, p, "See-through", about, |ui| {
+    t::row(ui, "See-through", about, |ui| {
         // Saved as the tint over the glass, which is its opposite.
         let mut v = 100 - cfg.appearance.tint;
         let slider = egui::Slider::new(&mut v, 0..=100).suffix(" %");
@@ -1406,11 +1380,10 @@ fn glass(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     });
 }
 
-fn history(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+fn history(ui: &mut Ui, s: &Arc<Shared>) {
     slider(
         ui,
         s,
-        p,
         ("Keep at most", "Pinned clips and folders don't count"),
         Scale {
             log: true,
@@ -1420,14 +1393,12 @@ fn history(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     );
     t::row(
         ui,
-        p,
         "Delete clips after",
         "Counted from when they were last used",
         |ui| {
             let mut v = s.cfg().history.keep_days;
             if t::segmented(
                 ui,
-                p,
                 &mut v,
                 &[
                     (0, "Never"),
@@ -1441,22 +1412,20 @@ fn history(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
             }
         },
     );
-    t::heading(ui, p, "Record");
+    t::heading(ui, "Record");
     switch(
         ui,
         s,
-        p,
         "Text and links",
         "With formatting, where there is any",
         |c| &mut c.history.text,
     );
-    switch(ui, s, p, "Pictures", "Screenshots and copied images", |c| {
+    switch(ui, s, "Pictures", "Screenshots and copied images", |c| {
         &mut c.history.images
     });
     switch(
         ui,
         s,
-        p,
         "Files",
         "The list of copied files, not their contents",
         |c| &mut c.history.files,
@@ -1464,16 +1433,16 @@ fn history(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     slider(
         ui,
         s,
-        p,
         ("Largest picture", "Bigger ones are skipped"),
         scale(1..=100, " MB"),
         |c| &mut c.history.max_image_mb,
     );
 }
 
-fn data(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
+fn data(ui: &mut Ui, s: &Arc<Shared>) {
+    let p = &Pal::now();
     if let Some(e) = s.cfg_error.lock().clone() {
-        t::card(ui, p, |ui| {
+        t::card(ui, |ui| {
             ui.label(
                 RichText::new(
                     "The settings file has a mistake, so the last good settings are in use",
@@ -1481,16 +1450,15 @@ fn data(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
                 .font(t::bold(p, 0.0))
                 .color(p.warn),
             );
-            t::dim(ui, p, e);
+            t::dim(ui, e);
         });
     }
     t::row(
         ui,
-        p,
         "Settings file",
         &crate::engine::config::config_path().display().to_string(),
         |ui| {
-            if t::button(ui, p, Some(ic::DOC), "Open", Look::Quiet).clicked() && !s.demo {
+            if t::button(ui, Some(ic::DOC), "Open", ButtonLook::Secondary).clicked() && !s.demo {
                 let path = crate::engine::config::config_path();
                 if !path.exists() {
                     s.save_settings();
@@ -1499,14 +1467,15 @@ fn data(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
             }
         },
     );
-    t::dim(ui, p, "Changes you save in the file are used right away.");
+    t::dim(ui, "Changes you save in the file are used right away.");
     t::row(
         ui,
-        p,
         "Back up clips",
         "Text, links, files and folders in one file",
         |ui| {
-            if t::button(ui, p, Some(ic::DOWNLOAD), "Back up", Look::Quiet).clicked() && !s.demo {
+            if t::button(ui, Some(ic::DOWNLOAD), "Back up", ButtonLook::Secondary).clicked()
+                && !s.demo
+            {
                 let s = s.clone();
                 std::thread::spawn(move || {
                     let Some(path) =
@@ -1530,11 +1499,11 @@ fn data(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     );
     t::row(
         ui,
-        p,
         "Restore clips",
         "Adds the clips of a backup to yours",
         |ui| {
-            if t::button(ui, p, Some(ic::OPEN), "Restore", Look::Quiet).clicked() && !s.demo {
+            if t::button(ui, Some(ic::OPEN), "Restore", ButtonLook::Secondary).clicked() && !s.demo
+            {
                 let s = s.clone();
                 std::thread::spawn(move || {
                     let Some(path) = win::pick_file(false, "", "Clipboard backup", "json") else {
@@ -1554,11 +1523,10 @@ fn data(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     );
     t::row(
         ui,
-        p,
         "All settings",
         "Back to how they were at the start; clips stay",
         |ui| {
-            if t::button(ui, p, None, "Reset", Look::Danger).clicked() {
+            if t::button(ui, None, "Reset", ButtonLook::Danger).clicked() {
                 s.change_cfg(|c| {
                     // Usage data in state.json isn't a setting, so it stays too.
                     let old = std::mem::take(c);
@@ -1574,8 +1542,9 @@ fn data(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     );
 }
 
-fn about_page(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
-    t::card(ui, p, |ui| {
+fn about_page(ui: &mut Ui, s: &Arc<Shared>) {
+    let p = &Pal::now();
+    t::card(ui, |ui| {
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(vec2(64.0, 64.0), Sense::hover());
             crate::ui::library::logo(ui, r.shrink(6.0));
@@ -1588,7 +1557,6 @@ fn about_page(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
                 );
                 t::dim(
                     ui,
-                    p,
                     format!(
                         "Version {}  ·  a modern clipboard manager for Windows",
                         update::VERSION
@@ -1601,11 +1569,10 @@ fn about_page(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     if let Some(repo) = repo {
         t::row(
             ui,
-            p,
             "Source and releases",
             &format!("github.com/{repo}"),
             |ui| {
-                if t::button(ui, p, Some(ic::OPEN), "Open", Look::Quiet).clicked() {
+                if t::button(ui, Some(ic::OPEN), "Open", ButtonLook::Secondary).clicked() {
                     win::open(&format!("https://github.com/{repo}"));
                 }
             },
@@ -1614,34 +1581,31 @@ fn about_page(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     let n = s.clips().len();
     t::row(
         ui,
-        p,
         "Clips",
         &format!("{n} clips in {} folders", s.folders().len()),
         |_| {},
     );
-    t::row(ui, p, "Licence", "MIT", |ui| {
-        if t::button(ui, p, Some(ic::OPEN), "Open", Look::Quiet).clicked() {
+    t::row(ui, "Licence", "MIT", |ui| {
+        if t::button(ui, Some(ic::OPEN), "Open", ButtonLook::Secondary).clicked() {
             open_beside_exe(LICENCE);
         }
     });
     t::row(
         ui,
-        p,
         "Third-party licences",
         "The open-source parts Clipboard is built with",
         |ui| {
-            if t::button(ui, p, Some(ic::OPEN), "Open", Look::Quiet).clicked() {
+            if t::button(ui, Some(ic::OPEN), "Open", ButtonLook::Secondary).clicked() {
                 open_beside_exe(THIRD_PARTY);
             }
         },
     );
     t::row(
         ui,
-        p,
         "Details for a report",
         "Version and Windows build, to paste into a problem report",
         |ui| {
-            if t::button(ui, p, None, "Copy", Look::Quiet).clicked() {
+            if t::button(ui, None, "Copy", ButtonLook::Secondary).clicked() {
                 ui.ctx().copy_text(report_details(win::build_number()));
                 s.toast("Copied");
             }
@@ -1649,17 +1613,11 @@ fn about_page(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     );
     let dir = crate::crash::folder();
     let crashes = crate::crash::count(&dir);
-    t::row(
-        ui,
-        p,
-        "Crash reports",
-        &crate::crash::summary(crashes),
-        |ui| {
-            if crashes > 0 && t::button(ui, p, Some(ic::OPEN), "Open", Look::Quiet).clicked() {
-                win::open(&dir.display().to_string());
-            }
-        },
-    );
+    t::row(ui, "Crash reports", &crate::crash::summary(crashes), |ui| {
+        if crashes > 0 && t::button(ui, Some(ic::OPEN), "Open", ButtonLook::Secondary).clicked() {
+            win::open(&dir.display().to_string());
+        }
+    });
 }
 
 /// A file shipped beside the exe, and its name in the repository.
@@ -1788,6 +1746,77 @@ mod tests {
         assert_eq!(column(1820.0), (500.0, COLUMN_MAX));
     }
 
+    fn release(version: &str) -> update::Release {
+        update::Release {
+            version: version.into(),
+            notes: String::new(),
+            page: String::new(),
+            url: String::new(),
+            size: 0,
+            sha256: None,
+            can_install: true,
+        }
+    }
+
+    #[test]
+    fn the_update_card_says_what_the_shared_design_says() {
+        let words = |s: UpdateState| update_words(&s, 0).0;
+        assert_eq!(words(UpdateState::Idle), "Not checked yet");
+        assert_eq!(words(UpdateState::Checking), "Checking…");
+        assert_eq!(words(UpdateState::UpToDate), "You have the newest version");
+        assert_eq!(
+            words(UpdateState::Available(release("0.7.0"))),
+            "0.7.0 is available"
+        );
+        assert_eq!(
+            words(UpdateState::Downloading(release("0.7.0"), 0.5)),
+            "Downloading 0.7.0"
+        );
+        assert_eq!(
+            words(UpdateState::Ready(release("0.7.0"), Default::default())),
+            "0.7.0 is ready"
+        );
+        let (title, sub) = update_words(&UpdateState::Failed("No network".into()), 0);
+        assert_eq!(
+            (title.as_str(), sub.as_str()),
+            ("That didn't work", "No network")
+        );
+        let (_, sub) = update_words(&UpdateState::Available(release("0.7.0")), 0);
+        assert_eq!(sub, format!("You have Clipboard {}", update::VERSION));
+    }
+
+    #[test]
+    fn the_update_medal_is_green_when_current_and_amber_when_failed() {
+        crate::ui::Look::set(&Config::default(), true, true);
+        let p = Pal::now();
+        assert_eq!(medal(&UpdateState::UpToDate).1, p.ok);
+        assert_eq!(medal(&UpdateState::Failed(String::new())).1, p.warn);
+        assert_eq!(medal(&UpdateState::Available(release("1"))).1, p.accent);
+    }
+
+    #[test]
+    fn appearance_holds_only_look_settings() {
+        let ctx = egui::Context::default();
+        t::fonts(&ctx);
+        let s = Shared::new(
+            Config::default(),
+            crate::engine::store::Store::memory().unwrap(),
+            true,
+        );
+        crate::ui::Look::set(&Config::default(), true, true);
+        let mut st = Settings::default();
+        let mut pages_of = |query: &str| {
+            let mut hits = vec![];
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                hits = st.find(ui, &s, query);
+            });
+            out.textures_delta.clear();
+            hits.into_iter().map(|h| h.0).collect::<Vec<_>>()
+        };
+        assert_eq!(pages_of("Icons only"), [Page::Popup]);
+        assert!(!pages_of("Compact list").contains(&Page::Appearance));
+    }
+
     #[test]
     fn pages_come_in_the_shared_order() {
         let names: Vec<&str> = PAGES.iter().map(|p| p.2).collect();
@@ -1805,5 +1834,10 @@ mod tests {
             (at("General"), at("Appearance"), at("About")),
             (0, 1, names.len() - 1)
         );
+        // The shared tail sits together, directly after the app's own pages.
+        assert_eq!(at("Shortcuts") + 1, at("Backup and files"), "{names:?}");
+        assert_eq!(at("Backup and files") + 1, at("Updates"), "{names:?}");
+        assert_eq!(at("Updates") + 1, at("About"), "{names:?}");
+        assert!(at("Lock and encryption") < at("Shortcuts"), "{names:?}");
     }
 }

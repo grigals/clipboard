@@ -271,18 +271,11 @@ impl Picker {
     }
 
     /// The grid in `area`, with the preview beside it when there is room.
-    pub fn ui(
-        &mut self,
-        ui: &mut Ui,
-        p: &Pal,
-        area: Rect,
-        preview: bool,
-        tone: u8,
-    ) -> Option<Pick> {
+    pub fn ui(&mut self, ui: &mut Ui, area: Rect, preview: bool, tone: u8) -> Option<Pick> {
         let ctx = ui.ctx().clone();
         self.collect(&ctx);
         if self.shown.items.is_empty() {
-            empty(ui, p, area);
+            empty(ui, area);
             return None;
         }
         let split = if preview {
@@ -295,14 +288,14 @@ impl Picker {
         let searching = self.shown.sections.iter().all(|s| s.group.is_none());
         if !searching {
             let tabs = Rect::from_min_size(left.min, vec2(left.width(), TABS_H));
-            self.tabs(ui, p, tabs);
+            self.tabs(ui, tabs);
             left.min.y = tabs.bottom() + 4.0;
         }
-        pick = pick.or(self.grid(ui, p, left, preview));
+        pick = pick.or(self.grid(ui, left, preview));
         if preview && let Some(x) = self.shown.items.get(self.sel) {
             let r = Rect::from_min_max(pos2(left.right() + 8.0, area.top()), area.max);
             let (text, e) = (x.text.clone(), x.e);
-            pick = pick.or(self.preview(ui, p, r, &text, e, tone));
+            pick = pick.or(self.preview(ui, r, &text, e, tone));
         }
         pick
     }
@@ -318,7 +311,8 @@ impl Picker {
     }
 
     /// The emoji in colour, or in the font's own black and white until its picture is ready.
-    fn draw(&mut self, ui: &Ui, p: &Pal, text: &str, at: Rect) {
+    fn draw(&mut self, ui: &Ui, text: &str, at: Rect) {
+        let p = &Pal::now();
         let px = (at.width() * ui.ctx().pixels_per_point()).round() as u32;
         let key = (text.to_string(), px);
         match self.pics.get(&key) {
@@ -348,7 +342,8 @@ impl Picker {
         }
     }
 
-    fn tabs(&mut self, ui: &mut Ui, p: &Pal, r: Rect) {
+    fn tabs(&mut self, ui: &mut Ui, r: Rect) {
+        let p = &Pal::now();
         ui.painter()
             .hline(r.x_range(), r.bottom(), Stroke::new(1.0, p.line));
         let tabs: Vec<(usize, Rect, &'static str, Option<Group>)> = self
@@ -377,7 +372,7 @@ impl Picker {
             match group {
                 Some(g) => {
                     let glyph = Rect::from_center_size(tab.center(), vec2(TAB_GLYPH, TAB_GLYPH));
-                    self.draw(ui, p, g.sign(), glyph);
+                    self.draw(ui, g.sign(), glyph);
                 }
                 None => t::icon_at(
                     ui,
@@ -396,7 +391,8 @@ impl Picker {
         }
     }
 
-    fn grid(&mut self, ui: &mut Ui, p: &Pal, r: Rect, preview: bool) -> Option<Pick> {
+    fn grid(&mut self, ui: &mut Ui, r: Rect, preview: bool) -> Option<Pick> {
+        let p = &Pal::now();
         let ctx = ui.ctx().clone();
         self.layout = Layout::new(&self.shown.sections, r.width() - 8.0);
         let mut pick = None;
@@ -458,7 +454,7 @@ impl Picker {
                         .collect();
                     for row in rows {
                         for i in row.start..row.start + row.count {
-                            if let Some(x) = self.cell(ui, p, origin, i, preview, &mut hovered) {
+                            if let Some(x) = self.cell(ui, origin, i, preview, &mut hovered) {
                                 pick = Some(x);
                             }
                         }
@@ -477,12 +473,12 @@ impl Picker {
     fn cell(
         &mut self,
         ui: &mut Ui,
-        p: &Pal,
         origin: egui::Pos2,
         i: usize,
         preview: bool,
         hovered: &mut Option<usize>,
     ) -> Option<Pick> {
+        let p = &Pal::now();
         let r = self.layout.cell(origin, i).shrink(2.0);
         let resp = ui.interact(r, Id::unique(("emoji", i)), Sense::click());
         let sel = i == self.sel;
@@ -506,7 +502,6 @@ impl Picker {
         };
         self.draw(
             ui,
-            p,
             &text,
             Rect::from_center_size(r.center(), vec2(GLYPH, GLYPH)),
         );
@@ -543,15 +538,8 @@ impl Picker {
         pick
     }
 
-    fn preview(
-        &mut self,
-        ui: &mut Ui,
-        p: &Pal,
-        r: Rect,
-        text: &str,
-        e: &Emoji,
-        tone: u8,
-    ) -> Option<Pick> {
+    fn preview(&mut self, ui: &mut Ui, r: Rect, text: &str, e: &Emoji, tone: u8) -> Option<Pick> {
+        let p = &Pal::now();
         ui.painter().rect(
             r,
             12.0,
@@ -564,14 +552,14 @@ impl Picker {
             pos2(inner.center().x, inner.top() + 16.0 + PREVIEW_GLYPH / 2.0),
             vec2(PREVIEW_GLYPH, PREVIEW_GLYPH),
         );
-        self.draw(ui, p, text, big);
+        self.draw(ui, text, big);
         let mut y = big.bottom() + 22.0;
         let w = inner.width();
         let mut name = e.name.to_string();
         if let Some(c) = name.get_mut(0..1) {
             c.make_ascii_uppercase();
         }
-        t::one_line(ui, pos2(inner.left(), y), &name, t::bold(p, 1.0), p.text, w);
+        t::one_line(ui, pos2(inner.left(), y), &name, t::bold(p, 0.0), p.text, w);
         y += 22.0;
         let words = e.keyword_list().collect::<Vec<_>>().join(", ");
         if !words.is_empty() {
@@ -587,21 +575,22 @@ impl Picker {
             ui,
             pos2(inner.left(), y + 6.0),
             &about,
-            t::body(p, -2.5),
+            t::body(p, -2.0),
             p.faint,
             w,
         );
         if e.tones {
-            return tone_choice(ui, p, pos2(inner.left(), inner.bottom() - 12.0), tone);
+            return tone_choice(ui, pos2(inner.left(), inner.bottom() - 12.0), tone);
         }
         None
     }
 }
 
 /// Six swatches, the chosen one ringed; Ctrl+T steps through them too.
-fn tone_choice(ui: &mut Ui, p: &Pal, at: egui::Pos2, tone: u8) -> Option<Pick> {
+fn tone_choice(ui: &mut Ui, at: egui::Pos2, tone: u8) -> Option<Pick> {
+    let p = &Pal::now();
     let mut pick = None;
-    t::one_line(ui, at, "Skin tone", t::body(p, -2.5), p.faint, 70.0);
+    t::one_line(ui, at, "Skin tone", t::body(p, -2.0), p.faint, 70.0);
     for (n, (name, [r, g, b])) in TONES.iter().enumerate() {
         let c = pos2(at.x + 76.0 + n as f32 * 22.0, at.y);
         let hit = Rect::from_center_size(c, vec2(20.0, 20.0));
@@ -627,13 +616,14 @@ fn tone_choice(ui: &mut Ui, p: &Pal, at: egui::Pos2, tone: u8) -> Option<Pick> {
     pick
 }
 
-fn empty(ui: &Ui, p: &Pal, r: Rect) {
+fn empty(ui: &Ui, r: Rect) {
+    let p = &Pal::now();
     t::icon_at(ui, r.center() - vec2(0.0, 42.0), ic::EMOJI, 34.0, p.faint);
     ui.painter().text(
         r.center(),
         Align2::CENTER_CENTER,
         "No emoji found",
-        t::bold(p, 1.0),
+        t::bold(p, 0.0),
         p.text,
     );
     ui.painter().text(

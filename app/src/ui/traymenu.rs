@@ -16,7 +16,8 @@ pub struct Menu {
     had_focus: bool,
 }
 impl Menu {
-    pub fn ui(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal, rect: Rect) {
+    pub fn ui(&mut self, ui: &mut Ui, s: &Arc<Shared>, rect: Rect) {
+        let p = &Pal::now();
         let ctx = ui.ctx().clone();
         let opened = s.menu_gen.load(SeqCst);
         if opened != self.opened {
@@ -45,7 +46,6 @@ impl Menu {
             let k = s.cfg().shortcuts.popup.first().cloned().unwrap_or_default();
             if t::nav(
                 ui,
-                p,
                 ic::PASTE,
                 &format!("Clipboard   {k}"),
                 None,
@@ -57,34 +57,33 @@ impl Menu {
                 let s = s.clone();
                 go = Some(Box::new(move || win::show_popup(&s)));
             }
-            if t::nav(ui, p, ic::HISTORY, "Library", None, false, None).clicked() {
+            if t::nav(ui, ic::HISTORY, "Library", None, false, None).clicked() {
                 let s = s.clone();
                 go = Some(Box::new(move || win::show_main(&s, Goto::Library)));
             }
-            if t::nav(ui, p, ic::SNIP, "Screen snip", None, false, None).clicked() {
+            if t::nav(ui, ic::SNIP, "Screen snip", None, false, None).clicked() {
                 go = Some(Box::new(win::snip));
             }
             ui.add_space(4.0);
             let row = t::nav(
                 ui,
-                p,
                 ic::INCOGNITO,
                 t::incognito_label(incognito),
                 None,
                 false,
                 incognito.then_some(p.warn),
             );
-            if t::incognito_tip(row, p, incognito).clicked() {
+            if t::incognito_tip(row, incognito).clicked() {
                 let s = s.clone();
                 go = Some(Box::new(move || {
                     s.change_cfg(|c| c.privacy.incognito = !incognito)
                 }));
             }
-            if t::nav(ui, p, ic::SETTINGS, "Settings", None, false, None).clicked() {
+            if t::nav(ui, ic::SETTINGS, "Settings", None, false, None).clicked() {
                 let s = s.clone();
                 go = Some(Box::new(move || win::show_main(&s, Goto::Settings)));
             }
-            if t::nav(ui, p, ic::SYNC, "Check for updates", None, false, None).clicked() {
+            if t::nav(ui, ic::SYNC, "Check for updates", None, false, None).clicked() {
                 let s = s.clone();
                 go = Some(Box::new(move || {
                     win::show_main(&s, Goto::Updates);
@@ -92,7 +91,7 @@ impl Menu {
                 }));
             }
             ui.add_space(4.0);
-            if t::nav(ui, p, ic::POWER, "Quit Clipboard", None, false, None).clicked() {
+            if t::nav(ui, ic::POWER, "Quit Clipboard", None, false, None).clicked() {
                 let s = s.clone();
                 go = Some(Box::new(move || win::quit(&s)));
             }

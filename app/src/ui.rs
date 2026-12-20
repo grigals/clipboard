@@ -1,4 +1,8 @@
 //! Colours, fonts, glass and the small controls every window uses.
+//!
+//! Source of truth: paste-history ui.rs kit. Change there first.
+//! The kit is `card`, `row`, `rows_of`, `heading`, `toggle`, `segmented`, `field`,
+//! `button` and `progress`; the sliders are in settings.rs, as they write settings.
 
 pub mod emoji;
 pub mod library;
@@ -8,7 +12,7 @@ pub mod settings;
 pub mod setup;
 pub mod traymenu;
 
-use crate::engine::config::{Config, Glass, ThemeMode};
+use crate::engine::config::{Appearance, Config, Glass, ThemeMode};
 use crate::engine::listing::Filter;
 use crate::engine::shared::Shared;
 use crate::engine::store::{Clip, Kind, parse_color};
@@ -17,7 +21,7 @@ use egui::{
     FontId, Frame, Layout, Margin, Mesh, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind,
     Ui, UiBuilder, Vec2, pos2, vec2,
 };
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 pub mod ic {
     pub const SEARCH: char = '\u{E721}';
@@ -141,24 +145,100 @@ pub fn hex(s: &str) -> Color32 {
         .unwrap_or(Color32::from_rgb(91, 140, 255))
 }
 
-impl Pal {
-    pub fn new(cfg: &Config, system_dark: bool, real_glass: bool) -> Pal {
+/// What every colour depends on. Set once per frame or settings change with [`Look::set`];
+/// the palette ([`Pal::now`]) is derived from it, so nothing carries the accent around.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    pub dark: bool,
+    pub accent: Color32,
+    /// How solid the window is, in percent; `None` without glass behind it.
+    pub tint: Option<u8>,
+}
+
+/// The Look in force, with the base text size and the palette made from them.
+#[derive(Clone, Copy)]
+struct Current {
+    look: Look,
+    size: f32,
+    pal: Pal,
+}
+
+static CURRENT: RwLock<Option<Current>> = RwLock::new(None);
+
+/// The blue every app starts with.
+const DEFAULT_ACCENT: Color32 = Color32::from_rgb(91, 140, 255);
+/// Where the tint sits when there is no glass to set it by.
+const TINT_WITHOUT_GLASS: u8 = 50;
+
+impl Look {
+    /// The Look the settings ask for. `real_glass` is whether Windows can blur behind the window.
+    pub fn of(cfg: &Config, system_dark: bool, real_glass: bool) -> Look {
         let a = &cfg.appearance;
-        let dark = match a.theme {
-            ThemeMode::System => system_dark,
-            ThemeMode::Dark => true,
-            ThemeMode::Light => false,
-        };
-        let glass = a.glass != Glass::Off && real_glass;
+        Look {
+            dark: match a.theme {
+                ThemeMode::System => system_dark,
+                ThemeMode::Dark => true,
+                ThemeMode::Light => false,
+            },
+            accent: hex(&a.accent),
+            tint: (a.glass != Glass::Off && real_glass).then_some(a.tint.min(100) as u8),
+        }
+    }
+
+    /// Makes the settings' Look, and their base text size, the one every widget draws with.
+    /// Returns whether anything changed.
+    pub fn set(cfg: &Config, system_dark: bool, real_glass: bool) -> bool {
+        let look = Look::of(cfg, system_dark, real_glass);
+        let size = cfg.appearance.font_size;
+        let mut now = CURRENT.write().unwrap_or_else(PoisonError::into_inner);
+        if now
+            .as_ref()
+            .is_some_and(|c| c.look == look && c.size == size)
+        {
+            return false;
+        }
+        *now = Some(Current {
+            look,
+            size,
+            pal: Pal::build(&look, size),
+        });
+        true
+    }
+}
+
+impl Pal {
+    /// The palette for the Look in force, which is cheap: it was made when the Look was set.
+    pub fn now() -> Pal {
+        Pal::current().1
+    }
+
+    fn current() -> (Look, Pal) {
+        let now = CURRENT.read().unwrap_or_else(PoisonError::into_inner);
+        match *now {
+            Some(c) => (c.look, c.pal),
+            None => {
+                let look = Look {
+                    dark: true,
+                    accent: DEFAULT_ACCENT,
+                    tint: None,
+                };
+                (look, Pal::build(&look, Appearance::default().font_size))
+            }
+        }
+    }
+
+    /// The colours for a Look and a base text size.
+    pub fn build(look: &Look, size: f32) -> Pal {
+        let dark = look.dark;
+        let glass = look.tint.is_some();
         let base = if dark {
             Color32::from_rgb(17, 19, 27)
         } else {
             Color32::from_rgb(244, 246, 251)
         };
-        let t = a.tint as f32 / 100.0;
-        let ta = if !glass {
-            255
-        } else if dark {
+        // Without glass the tint lies half-way over the calm spots `backdrop` paints, as in NetScan.
+        let t = f32::from(look.tint.unwrap_or(TINT_WITHOUT_GLASS)) / 100.0;
+        let ta = if dark {
             (70.0 + 180.0 * t) as u8
         } else {
             (110.0 + 145.0 * t) as u8
@@ -168,7 +248,7 @@ impl Pal {
         } else {
             (Color32::from_rgb(20, 28, 48), 1)
         };
-        let accent = hex(&a.accent);
+        let accent = look.accent;
         Pal {
             dark,
             glass,
@@ -229,7 +309,7 @@ impl Pal {
             } else {
                 Color32::from_rgb(168, 104, 8)
             },
-            size: a.font_size,
+            size,
         }
     }
 
@@ -259,6 +339,7 @@ pub fn icons() -> FontFamily {
     FontFamily::Name("icons".into())
 }
 
+/// Text at the base size plus a step; the steps allowed are -2, -1, 0, +2, +4 and +8.
 pub fn body(p: &Pal, d: f32) -> FontId {
     FontId::proportional(p.size + d)
 }
@@ -354,7 +435,8 @@ pub fn fonts(ctx: &egui::Context) {
     ctx.set_fonts(f);
 }
 
-pub fn style(ctx: &egui::Context, p: &Pal) {
+pub fn style(ctx: &egui::Context) {
+    let p = &Pal::now();
     let p = *p;
     ctx.all_styles_mut(move |s| {
         use egui::TextStyle::*;
@@ -476,10 +558,11 @@ fn blob(center: Pos2, radius: f32, c: Color32) -> Shape {
 
 /// Paints the window itself: a tint over the blurred desktop, a soft glow and a bright edge.
 /// In a preview picture there is no desktop, so a blurred wallpaper stands in for it.
-pub fn backdrop(ui: &Ui, p: &Pal, rect: Rect, round: u8, preview: bool) {
+pub fn backdrop(ui: &Ui, rect: Rect, round: u8, preview: bool) {
+    let p = &Pal::now();
     let painter = ui.painter();
     let c = CornerRadius::same(round);
-    if preview {
+    if preview || !p.glass {
         let (a, b, d) = if p.dark {
             (
                 Color32::from_rgb(20, 26, 58),
@@ -493,7 +576,7 @@ pub fn backdrop(ui: &Ui, p: &Pal, rect: Rect, round: u8, preview: bool) {
                 Color32::from_rgb(160, 228, 236),
             )
         };
-        painter.rect_filled(rect, 0.0, a);
+        painter.rect_filled(rect, c, a);
         let w = rect.width();
         painter.add(blob(
             rect.min + vec2(w * 0.12, rect.height() * 0.2),
@@ -570,7 +653,8 @@ pub fn incognito_label(on: bool) -> &'static str {
 }
 
 /// Explains the incognito switch under the pointer.
-pub fn incognito_tip(r: Response, p: &Pal, on: bool) -> Response {
+pub fn incognito_tip(r: Response, on: bool) -> Response {
+    let p = &Pal::now();
     let about = if on {
         "Nothing you copy is being saved. Click to start saving again."
     } else {
@@ -580,7 +664,7 @@ pub fn incognito_tip(r: Response, p: &Pal, on: bool) -> Response {
         ui.set_max_width(TIP_WIDTH);
         ui.label(
             egui::RichText::new(incognito_label(on))
-                .font(bold(p, -0.5))
+                .font(bold(p, -1.0))
                 .color(p.text),
         );
         ui.label(egui::RichText::new(about).font(body(p, -1.0)).color(p.dim));
@@ -592,12 +676,13 @@ fn mark(r: &Response, label: &str) {
     r.widget_info(move || egui::WidgetInfo::labeled(egui::Role::Button, true, l.clone()));
 }
 
-pub fn icon_button(ui: &mut Ui, p: &Pal, ch: char, tip: &str) -> Response {
-    icon_button_c(ui, p, ch, tip, p.dim)
+pub fn icon_button(ui: &mut Ui, ch: char, tip: &str) -> Response {
+    let p = &Pal::now();
+    icon_button_c(ui, ch, tip, p.dim)
 }
 
-pub fn icon_button_c(ui: &mut Ui, p: &Pal, ch: char, tip: &str, color: Color32) -> Response {
-    let resp = icon_button_bare(ui, p, ch, tip, color);
+pub fn icon_button_c(ui: &mut Ui, ch: char, tip: &str, color: Color32) -> Response {
+    let resp = icon_button_bare(ui, ch, tip, color);
     if tip.is_empty() {
         resp
     } else {
@@ -609,7 +694,8 @@ pub fn icon_button_c(ui: &mut Ui, p: &Pal, ch: char, tip: &str, color: Color32) 
 const ICON_BUTTON: f32 = 32.0;
 
 /// An icon button without a tooltip of its own; `name` is what screen readers say.
-pub fn icon_button_bare(ui: &mut Ui, p: &Pal, ch: char, name: &str, color: Color32) -> Response {
+pub fn icon_button_bare(ui: &mut Ui, ch: char, name: &str, color: Color32) -> Response {
+    let p = &Pal::now();
     let (r, resp) = ui.allocate_exact_size(Vec2::splat(ICON_BUTTON), Sense::click());
     let hot = resp.hovered() || resp.has_focus();
     if hot {
@@ -627,7 +713,8 @@ pub fn icon_button_bare(ui: &mut Ui, p: &Pal, ch: char, name: &str, color: Color
 }
 
 /// A colour to choose.
-pub fn swatch(ui: &mut Ui, p: &Pal, colour: &str, name: &str, chosen: bool) -> Response {
+pub fn swatch(ui: &mut Ui, colour: &str, name: &str, chosen: bool) -> Response {
+    let p = &Pal::now();
     let (r, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
     ui.painter().circle_filled(r.center(), 10.0, hex(colour));
     if chosen || resp.has_focus() {
@@ -641,15 +728,16 @@ pub fn swatch(ui: &mut Ui, p: &Pal, colour: &str, name: &str, chosen: bool) -> R
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Look {
+pub enum ButtonLook {
     Primary,
-    Quiet,
+    Secondary,
     Danger,
 }
 
-pub fn button(ui: &mut Ui, p: &Pal, ch: Option<char>, label: &str, look: Look) -> Response {
+pub fn button(ui: &mut Ui, ch: Option<char>, label: &str, look: ButtonLook) -> Response {
+    let p = &Pal::now();
     let enabled = ui.is_enabled();
-    let font = bold(p, -0.5);
+    let font = bold(p, -1.0);
     let g = ui
         .painter()
         .layout_no_wrap(label.to_string(), font, Color32::PLACEHOLDER);
@@ -657,7 +745,7 @@ pub fn button(ui: &mut Ui, p: &Pal, ch: Option<char>, label: &str, look: Look) -
     let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + iw + 28.0, 34.0), Sense::click());
     let hot = enabled && (resp.hovered() || resp.has_focus());
     let (fill, fg, line) = match look {
-        Look::Primary => (
+        ButtonLook::Primary => (
             if hot {
                 mix(p.accent, Color32::WHITE, 0.14)
             } else {
@@ -666,8 +754,8 @@ pub fn button(ui: &mut Ui, p: &Pal, ch: Option<char>, label: &str, look: Look) -
             p.on_accent(),
             alpha(Color32::WHITE, 46),
         ),
-        Look::Quiet => (if hot { p.card_hover } else { p.card }, p.text, p.line),
-        Look::Danger => (
+        ButtonLook::Secondary => (if hot { p.card_hover } else { p.card }, p.text, p.line),
+        ButtonLook::Danger => (
             alpha(p.danger, if hot { 60 } else { 28 }),
             p.danger,
             alpha(p.danger, 80),
@@ -702,7 +790,8 @@ pub fn button(ui: &mut Ui, p: &Pal, ch: Option<char>, label: &str, look: Look) -
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-pub fn toggle(ui: &mut Ui, p: &Pal, on: &mut bool, label: &str) -> Response {
+pub fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
+    let p = &Pal::now();
     let (r, mut resp) = ui.allocate_exact_size(vec2(44.0, 24.0), Sense::click());
     if resp.clicked() {
         *on = !*on;
@@ -745,13 +834,9 @@ pub fn toggle(ui: &mut Ui, p: &Pal, on: &mut bool, label: &str) -> Response {
 }
 
 /// A row of choices where one is picked.
-pub fn segmented<T: PartialEq + Copy>(
-    ui: &mut Ui,
-    p: &Pal,
-    value: &mut T,
-    items: &[(T, &str)],
-) -> bool {
-    let font = body(p, -0.5);
+pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, items: &[(T, &str)]) -> bool {
+    let p = &Pal::now();
+    let font = body(p, -1.0);
     let gs: Vec<_> = items
         .iter()
         .map(|i| {
@@ -805,30 +890,32 @@ pub fn segmented<T: PartialEq + Copy>(
 }
 
 /// A keyboard key.
-pub fn keycap(ui: &mut Ui, p: &Pal, text: &str) {
+pub fn keycap(ui: &mut Ui, text: &str) {
+    let p = &Pal::now();
     let g = ui
         .painter()
-        .layout_no_wrap(text.to_string(), bold(p, -3.0), p.dim);
+        .layout_no_wrap(text.to_string(), bold(p, -2.0), p.dim);
     let (r, _) = ui.allocate_exact_size(vec2((g.size().x + 12.0).max(22.0), 22.0), Sense::hover());
     ui.painter()
         .rect(r, 6.0, p.card, Stroke::new(1.0, p.line), StrokeKind::Inside);
     ui.painter().galley(r.center() - g.size() / 2.0, g, p.dim);
 }
 
-pub fn keycaps(ui: &mut Ui, p: &Pal, keys: &str) {
+pub fn keycaps(ui: &mut Ui, keys: &str) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         for k in keys.split('+') {
-            keycap(ui, p, k);
+            keycap(ui, k);
         }
     });
 }
 
 /// A pill that filters the list.
-pub fn chip(ui: &mut Ui, p: &Pal, label: &str, dot: Option<Color32>, on_: bool) -> Response {
+pub fn chip(ui: &mut Ui, label: &str, dot: Option<Color32>, on_: bool) -> Response {
+    let p = &Pal::now();
     let g = ui
         .painter()
-        .layout_no_wrap(label.to_string(), body(p, -1.5), Color32::PLACEHOLDER);
+        .layout_no_wrap(label.to_string(), body(p, -2.0), Color32::PLACEHOLDER);
     let dw = if dot.is_some() { 14.0 } else { 0.0 };
     let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + dw + 22.0, 28.0), Sense::click());
     let fill = if on_ {
@@ -860,6 +947,13 @@ pub fn chip(ui: &mut Ui, p: &Pal, label: &str, dot: Option<Color32>, on_: bool) 
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
+/// The window's title bar, as in NetScan: the bar is 44 high, the 22 px mark is centred
+/// 27 from the left edge and the name starts at 47.
+pub const TITLE_BAR: f32 = 44.0;
+pub const MARK: f32 = 22.0;
+pub const MARK_X: f32 = 27.0;
+pub const TITLE_X: f32 = 47.0;
+
 /// How wide the side menu is, with names and with icons only.
 pub const SIDE_WIDTH: f32 = 224.0;
 pub const NARROW_SIDE_WIDTH: f32 = 64.0;
@@ -869,7 +963,8 @@ const NAV_NAMED_WIDTH: f32 = 80.0;
 const NAV_ICON_X: f32 = 22.0;
 
 /// The button that folds the side menu, and the menu's name beside it.
-pub fn side_head(ui: &mut Ui, s: &Shared, p: &Pal, name: &str) {
+pub fn side_head(ui: &mut Ui, s: &Shared, name: &str) {
+    let p = &Pal::now();
     let narrow = s.cfg().library.side_icons_only;
     // In line with the icons below it.
     ui.add_space(NAV_ICON_X - ICON_BUTTON / 2.0);
@@ -878,11 +973,11 @@ pub fn side_head(ui: &mut Ui, s: &Shared, p: &Pal, name: &str) {
     } else {
         "Collapse the menu (Ctrl+B)"
     };
-    if icon_button(ui, p, ic::MENU, tip).clicked() {
+    if icon_button(ui, ic::MENU, tip).clicked() {
         s.change_cfg(|c| c.library.side_icons_only = !narrow);
     }
     if !narrow {
-        ui.label(egui::RichText::new(name).font(bold(p, -1.5)).color(p.faint));
+        ui.label(egui::RichText::new(name).font(bold(p, -2.0)).color(p.faint));
     }
 }
 
@@ -900,13 +995,13 @@ pub fn nav_tip(r: Response, label: &str, count: Option<usize>) -> Response {
 /// An entry in a side list.
 pub fn nav(
     ui: &mut Ui,
-    p: &Pal,
     ch: char,
     label: &str,
     count: Option<usize>,
     selected: bool,
     tint: Option<Color32>,
 ) -> Response {
+    let p = &Pal::now();
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
     if selected {
         ui.painter().rect_filled(r, 9.0, p.accent_soft());
@@ -952,13 +1047,8 @@ pub fn nav(
 
 /// Lets an entry be dragged to another place in its list. Dropping something on this one gives
 /// what was dropped, and whether it belongs after this entry rather than before it.
-pub fn reorder(
-    ui: &Ui,
-    p: &Pal,
-    handle: &Response,
-    key: &str,
-    row: Rect,
-) -> Option<(String, bool)> {
+pub fn reorder(ui: &Ui, handle: &Response, key: &str, row: Rect) -> Option<(String, bool)> {
+    let p = &Pal::now();
     if handle.drag_started() {
         egui::DragAndDrop::set_payload(ui.ctx(), key.to_string());
     }
@@ -999,7 +1089,8 @@ pub fn one_line(ui: &Ui, at: Pos2, text: &str, font: FontId, c: Color32, width: 
     s.x
 }
 
-pub fn card<R>(ui: &mut Ui, p: &Pal, add: impl FnOnce(&mut Ui) -> R) -> R {
+pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let p = &Pal::now();
     Frame::new()
         .fill(p.card)
         .stroke(Stroke::new(1.0, p.line))
@@ -1013,7 +1104,7 @@ pub fn card<R>(ui: &mut Ui, p: &Pal, add: impl FnOnce(&mut Ui) -> R) -> R {
 }
 
 /// A settings row: words on the left, the control on the right.
-pub fn row(ui: &mut Ui, p: &Pal, title: &str, about: &str, add: impl FnOnce(&mut Ui)) {
+pub fn row(ui: &mut Ui, title: &str, about: &str, add: impl FnOnce(&mut Ui)) {
     if collecting(ui) {
         let found = Found {
             title: title.into(),
@@ -1028,17 +1119,17 @@ pub fn row(ui: &mut Ui, p: &Pal, title: &str, about: &str, add: impl FnOnce(&mut
     }
     let rect = if ui.stack().info.tags.contains(GROUP) {
         if ui.min_rect().height() > 0.0 {
-            line_between(ui, p);
+            line_between(ui);
         }
-        ui.scope(|ui| row_words(ui, p, title, about, add))
+        ui.scope(|ui| row_words(ui, title, about, add))
             .response
             .rect
     } else {
-        ui.scope(|ui| card(ui, p, |ui| row_words(ui, p, title, about, add)))
+        ui.scope(|ui| card(ui, |ui| row_words(ui, title, about, add)))
             .response
             .rect
     };
-    show_if_sought(ui, p, title, rect);
+    show_if_sought(ui, title, rect);
 }
 
 /// A settings row as the search sees it.
@@ -1092,7 +1183,8 @@ pub fn seek(ctx: &egui::Context, title: Option<&str>) {
     });
 }
 
-fn show_if_sought(ui: &Ui, p: &Pal, title: &str, rect: Rect) {
+fn show_if_sought(ui: &Ui, title: &str, rect: Rect) {
+    let p = &Pal::now();
     let Some((sought, shown)) = ui.data(|d| d.get_temp::<(String, bool)>(sought_id())) else {
         return;
     };
@@ -1119,7 +1211,8 @@ pub fn matches(query: &str, texts: &[&str]) -> bool {
 }
 
 /// Something a search found: its icon, its name and where it is.
-pub fn result(ui: &mut Ui, p: &Pal, ch: char, title: &str, place: &str) -> Response {
+pub fn result(ui: &mut Ui, ch: char, title: &str, place: &str) -> Response {
+    let p = &Pal::now();
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::click());
     let hot = resp.hovered() || resp.has_focus();
     ui.painter().rect(
@@ -1156,46 +1249,41 @@ pub fn result(ui: &mut Ui, p: &Pal, ch: char, title: &str, place: &str) -> Respo
 const GROUP: &str = "settings-group";
 
 /// Settings rows that belong together: one card, with a line between the rows.
-pub fn group(ui: &mut Ui, p: &Pal, title: &str, add: impl FnOnce(&mut Ui)) {
+pub fn group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
     if !title.is_empty() {
-        heading(ui, p, title);
+        heading(ui, title);
     }
     let tag = || egui::UiStackInfo::default().with_tag_value(GROUP, title.to_string());
     if collecting(ui) {
         ui.scope_builder(UiBuilder::new().ui_stack_info(tag()), add);
         return;
     }
-    card(ui, p, |ui| {
+    card(ui, |ui| {
         let tag = tag();
         ui.scope_builder(UiBuilder::new().ui_stack_info(tag), add);
     });
 }
 
-fn line_between(ui: &mut Ui, p: &Pal) {
+fn line_between(ui: &mut Ui) {
+    let p = &Pal::now();
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
     ui.painter()
         .hline(r.x_range(), r.center().y, Stroke::new(1.0, p.line));
 }
 
 /// A whole number between a smaller and a larger button. `true` when it was changed.
-pub fn stepper(
-    ui: &mut Ui,
-    p: &Pal,
-    v: &mut f32,
-    range: std::ops::RangeInclusive<f32>,
-    name: &str,
-) -> bool {
+pub fn stepper(ui: &mut Ui, v: &mut f32, range: std::ops::RangeInclusive<f32>, name: &str) -> bool {
     let mut to = *v;
     // Right to left, as in every settings row.
     for (ch, what, by) in [(ic::ADD, "Larger", 1.0), (ic::REMOVE, "Smaller", -1.0)] {
         let next = (v.round() + by).clamp(*range.start(), *range.end());
         ui.add_enabled_ui(next != *v, |ui| {
-            if icon_button(ui, p, ch, &format!("{what} {name}")).clicked() {
+            if icon_button(ui, ch, &format!("{what} {name}")).clicked() {
                 to = next;
             }
         });
         if by > 0.0 {
-            keycap(ui, p, &v.to_string());
+            keycap(ui, &v.to_string());
         }
     }
     let changed = to != *v;
@@ -1203,7 +1291,8 @@ pub fn stepper(
     changed
 }
 
-fn row_words(ui: &mut Ui, p: &Pal, title: &str, about: &str, add: impl FnOnce(&mut Ui)) {
+fn row_words(ui: &mut Ui, title: &str, about: &str, add: impl FnOnce(&mut Ui)) {
+    let p = &Pal::now();
     ui.horizontal(|ui| {
         let full = ui.available_width();
         ui.allocate_ui_with_layout(
@@ -1228,44 +1317,50 @@ fn row_words(ui: &mut Ui, p: &Pal, title: &str, about: &str, add: impl FnOnce(&m
     });
 }
 
-pub fn heading(ui: &mut Ui, p: &Pal, text: &str) {
+pub fn progress(ui: &mut Ui, k: f32) {
+    let p = &Pal::now();
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
+    ui.painter().rect_filled(r, 3.0, p.card_hover);
+    let fill = Rect::from_min_size(r.min, vec2(r.width() * k.clamp(0.0, 1.0), r.height()));
+    ui.painter().rect_filled(fill, 3.0, p.accent);
+}
+
+pub fn heading(ui: &mut Ui, text: &str) {
+    let p = &Pal::now();
     ui.add_space(6.0);
     ui.label(egui::RichText::new(text).font(bold(p, -1.0)).color(p.dim));
 }
 
-pub fn dim(ui: &mut Ui, p: &Pal, text: impl Into<String>) -> Response {
-    ui.label(egui::RichText::new(text).font(body(p, -1.5)).color(p.faint))
+pub fn dim(ui: &mut Ui, text: impl Into<String>) -> Response {
+    let p = &Pal::now();
+    ui.label(egui::RichText::new(text).font(body(p, -2.0)).color(p.faint))
 }
 
 /// A search or name field in the same glass look.
 pub fn field(
     ui: &mut Ui,
-    p: &Pal,
     text: &mut String,
     hint: &str,
     icon: Option<char>,
     width: f32,
     id: egui::Id,
 ) -> Response {
-    any_field(ui, p, text, hint, icon, width, id, false)
+    any_field(ui, text, hint, icon, width, id, false)
 }
 
 /// The same field with its letters hidden, for passwords.
 pub fn password_field(
     ui: &mut Ui,
-    p: &Pal,
     text: &mut String,
     hint: &str,
     width: f32,
     id: egui::Id,
 ) -> Response {
-    any_field(ui, p, text, hint, Some(ic::LOCK), width, id, true)
+    any_field(ui, text, hint, Some(ic::LOCK), width, id, true)
 }
 
-#[expect(clippy::too_many_arguments, reason = "the two public fields above")]
 fn any_field(
     ui: &mut Ui,
-    p: &Pal,
     text: &mut String,
     hint: &str,
     icon: Option<char>,
@@ -1273,6 +1368,7 @@ fn any_field(
     id: egui::Id,
     password: bool,
 ) -> Response {
+    let p = &Pal::now();
     let h = 36.0;
     let (r, _) = ui.allocate_exact_size(vec2(width, h), Sense::hover());
     let focus = ui.memory(|m| m.has_focus(id));
@@ -1328,7 +1424,8 @@ fn any_field(
 }
 
 /// What the popup and the library show while an encrypted history is locked.
-pub fn lock_screen(ui: &mut Ui, s: &Shared, p: &Pal, r: Rect, password: &mut String) {
+pub fn lock_screen(ui: &mut Ui, s: &Shared, r: Rect, password: &mut String) {
+    let p = &Pal::now();
     let id = egui::Id::unique("unlock-password");
     let said = egui::Id::unique("unlock-problem");
     let w = 300f32.min(r.width() - 32.0);
@@ -1338,7 +1435,7 @@ pub fn lock_screen(ui: &mut Ui, s: &Shared, p: &Pal, r: Rect, password: &mut Str
         c - vec2(0.0, 56.0),
         Align2::CENTER_CENTER,
         "Clipboard is locked",
-        bold(p, 3.0),
+        bold(p, 2.0),
         p.text,
     );
     ui.painter().text(
@@ -1355,7 +1452,6 @@ pub fn lock_screen(ui: &mut Ui, s: &Shared, p: &Pal, r: Rect, password: &mut Str
     };
     let field = password_field(
         &mut ui.new_child(place(14.0, 36.0)),
-        p,
         password,
         "Password",
         w,
@@ -1367,10 +1463,9 @@ pub fn lock_screen(ui: &mut Ui, s: &Shared, p: &Pal, r: Rect, password: &mut Str
     let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
     let press = button(
         &mut ui.new_child(place(62.0, 34.0)),
-        p,
         None,
         "Unlock",
-        Look::Primary,
+        ButtonLook::Primary,
     )
     .clicked();
     if (enter || press) && !password.is_empty() {
@@ -1435,7 +1530,8 @@ pub fn about_clip(c: &Clip) -> String {
 }
 
 /// The coloured square in front of a clip: its picture, colour or kind.
-pub fn tile(ui: &Ui, p: &Pal, c: &Clip, r: Rect, tex: Option<&egui::TextureHandle>) {
+pub fn tile(ui: &Ui, c: &Clip, r: Rect, tex: Option<&egui::TextureHandle>) {
+    let p = &Pal::now();
     let painter = ui.painter();
     match (c.kind, tex) {
         (Kind::Image, Some(t)) => {
@@ -1549,7 +1645,8 @@ pub fn fit_picture(ui: &Ui, space: Rect, t: &egui::TextureHandle) {
 // ---------------------------------------------------------------- window frame
 
 /// The window's own title buttons, right-aligned in `bar`. `true` means close was pressed.
-pub fn caption_buttons(ui: &mut Ui, p: &Pal, bar: Rect, resizable: bool) -> bool {
+pub fn caption_buttons(ui: &mut Ui, bar: Rect, resizable: bool) -> bool {
+    let p = &Pal::now();
     let ctx = ui.ctx().clone();
     let maxed = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
     let drag = ui.interact(bar, ui.scope_id().with("titlebar"), Sense::click_and_drag());
@@ -1640,8 +1737,40 @@ mod tests {
     use crate::engine::store::Store;
     use egui::{Event, Modifiers, PointerButton, RawInput};
 
+    /// Every `body(p, d)` and `bold(p, d)` in the app, with the step `d` they ask for.
+    #[test]
+    fn text_sizes_use_only_the_shared_steps() {
+        const STEPS: [f32; 6] = [-2.0, -1.0, 0.0, 2.0, 4.0, 8.0];
+        let files = [
+            include_str!("ui.rs"),
+            include_str!("ui/emoji.rs"),
+            include_str!("ui/library.rs"),
+            include_str!("ui/popup.rs"),
+            include_str!("ui/settings.rs"),
+            include_str!("ui/setup.rs"),
+        ];
+        let mut seen = 0;
+        for src in files {
+            for call in ["body(p, ", "bold(p, "] {
+                for part in src.split(call).skip(1) {
+                    let Some((num, _)) = part.split_once(')') else {
+                        continue;
+                    };
+                    let Ok(d) = num.parse::<f32>() else { continue };
+                    seen += 1;
+                    assert!(STEPS.contains(&d), "{call}{num}) is not a shared step");
+                }
+            }
+        }
+        assert!(seen > 20, "found only {seen} calls");
+    }
+
+    #[test]
+    fn the_default_text_size_is_fourteen() {
+        assert_eq!(Config::default().appearance.font_size, 14.0);
+    }
     fn frame(ctx: &egui::Context, s: &Arc<Shared>, lib: &mut library::Library, events: Vec<Event>) {
-        let p = Pal::new(&s.cfg(), true, true);
+        Look::set(&s.cfg(), true, true);
         let rect = Rect::from_min_size(Pos2::ZERO, vec2(1120.0, 720.0));
         let input = RawInput {
             screen_rect: Some(rect),
@@ -1649,7 +1778,7 @@ mod tests {
             ..Default::default()
         };
         let mut out = ctx.run_ui(input, |ui| {
-            lib.ui(ui, s, &p, rect);
+            lib.ui(ui, s, rect);
         });
         // Nothing is drawn.
         out.textures_delta.clear();
@@ -1766,16 +1895,43 @@ mod tests {
         assert!(lib.settings.is_some());
     }
 
-    fn height(add: impl Fn(&mut Ui, &Pal)) -> f32 {
+    fn height(add: impl Fn(&mut Ui)) -> f32 {
         let ctx = egui::Context::default();
         fonts(&ctx);
-        let p = Pal::new(&Config::default(), true, true);
+        Look::set(&Config::default(), true, true);
         let mut h = 0.0;
         let mut out = ctx.run_ui(RawInput::default(), |ui| {
-            h = ui.scope(|ui| add(ui, &p)).response.rect.height();
+            h = ui.scope(|ui| add(ui)).response.rect.height();
         });
         out.textures_delta.clear();
         h
+    }
+
+    #[test]
+    fn the_look_follows_the_settings_and_the_palette_follows_the_look() {
+        let mut cfg = Config::default();
+        cfg.appearance.theme = ThemeMode::Dark;
+        cfg.appearance.accent = "#E8618C".into();
+        cfg.appearance.font_size = 15.0;
+        let look = Look::of(&cfg, false, true);
+        assert_eq!(look.accent, Color32::from_rgb(0xE8, 0x61, 0x8C));
+        assert!(look.dark && look.tint.is_some());
+        assert_eq!(Look::of(&cfg, false, false).tint, None);
+        let pal = Pal::build(&look, 15.0);
+        assert_eq!((pal.accent, pal.size, pal.glass), (look.accent, 15.0, true));
+    }
+
+    #[test]
+    fn without_glass_the_window_tint_is_half_way_over_the_spots() {
+        let mut cfg = Config::default();
+        cfg.appearance.tint = 100;
+        let size = cfg.appearance.font_size;
+        let glass = Pal::build(&Look::of(&cfg, true, true), size);
+        let plain = Pal::build(&Look::of(&cfg, true, false), size);
+        assert!(glass.glass && !plain.glass);
+        // Solid glass is opaque-ish; the fallback ignores the slider and stays see-through.
+        assert!(glass.tint.a() > plain.tint.a());
+        assert!((100..255).contains(&plain.tint.a()), "{}", plain.tint.a());
     }
 
     #[test]
@@ -1795,11 +1951,11 @@ mod tests {
         let ctx = egui::Context::default();
         fonts(&ctx);
         let s = Shared::new(Config::default(), Store::memory().unwrap(), true);
-        let p = Pal::new(&s.cfg(), true, true);
+        Look::set(&s.cfg(), true, true);
         let mut st = Settings::default();
         let mut hits = vec![];
         let mut out = ctx.run_ui(RawInput::default(), |ui| {
-            hits = st.find(ui, &s, &p, "see-through");
+            hits = st.find(ui, &s, "see-through");
         });
         out.textures_delta.clear();
         assert_eq!(hits.len(), 1);
@@ -1813,13 +1969,13 @@ mod tests {
 
     #[test]
     fn rows_in_a_group_share_one_card() {
-        let rows = |ui: &mut Ui, p: &Pal| {
+        let rows = |ui: &mut Ui| {
             for name in ["One", "Two", "Three"] {
-                row(ui, p, name, "", |_| {});
+                row(ui, name, "", |_| {});
             }
         };
         let apart = height(rows);
-        let together = height(|ui, p| group(ui, p, "", |ui| rows(ui, p)));
+        let together = height(|ui| group(ui, "", |ui| rows(ui)));
         assert!(together < apart, "{together} is not below {apart}");
     }
 

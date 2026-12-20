@@ -60,7 +60,8 @@ impl Popup {
         }
     }
 
-    pub fn ui(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal, rect: Rect) {
+    pub fn ui(&mut self, ui: &mut Ui, s: &Arc<Shared>, rect: Rect) {
+        let p = &Pal::now();
         let ctx = ui.ctx().clone();
         let cfg = s.cfg();
         let id_q = Id::unique("popup-search");
@@ -102,7 +103,7 @@ impl Popup {
                 win::hide_popup(s, false);
                 return;
             }
-            t::lock_screen(ui, s, p, rect, &mut self.password);
+            t::lock_screen(ui, s, rect, &mut self.password);
             return;
         }
         if ctx.input(|i| !i.events.is_empty()) {
@@ -264,7 +265,6 @@ impl Popup {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 let r = t::field(
                     ui,
-                    p,
                     &mut self.q,
                     if emoji_q.is_some() {
                         "Search emoji"
@@ -286,21 +286,20 @@ impl Popup {
                 let incognito = cfg.privacy.incognito;
                 let hat = t::icon_button_bare(
                     ui,
-                    p,
                     ic::INCOGNITO,
                     t::incognito_label(incognito),
                     if incognito { p.warn } else { p.dim },
                 );
-                if t::incognito_tip(hat, p, incognito).clicked() {
+                if t::incognito_tip(hat, incognito).clicked() {
                     s.change_cfg(|c| c.privacy.incognito = !incognito);
                 }
-                if t::icon_button(ui, p, ic::WINDOW, "Open the library").clicked() {
+                if t::icon_button(ui, ic::WINDOW, "Open the library").clicked() {
                     win::hide_popup(s, false);
                     win::show_main(s, Goto::Library);
                 }
                 let tip = pin_tip(pinned);
                 let ink = if pinned { p.accent } else { p.dim };
-                let pin = t::icon_button_bare(ui, p, ic::PIN, tip, ink).on_hover_text(tip);
+                let pin = t::icon_button_bare(ui, ic::PIN, tip, ink).on_hover_text(tip);
                 if pin.clicked() {
                     pin_now = true;
                 }
@@ -327,7 +326,7 @@ impl Popup {
                             self.filter
                         };
                         for (f, name, dot) in &filters {
-                            let r = t::chip(ui, p, name, *dot, *f == open);
+                            let r = t::chip(ui, name, *dot, *f == open);
                             if *f == open && (back || next) {
                                 r.scroll_to_me(None);
                             }
@@ -347,7 +346,7 @@ impl Popup {
         );
         let show_preview = cfg.popup.show_preview && mid.width() > 520.0;
         if emoji_q.is_some() {
-            pick = pick.or(self.emoji.ui(ui, p, mid, show_preview, cfg.emoji.tone));
+            pick = pick.or(self.emoji.ui(ui, mid, show_preview, cfg.emoji.tone));
         } else {
             let split = if show_preview {
                 (mid.width() * 0.56).round()
@@ -372,7 +371,7 @@ impl Popup {
                     mid.center(),
                     Align2::CENTER_CENTER,
                     a,
-                    t::bold(p, 1.0),
+                    t::bold(p, 0.0),
                     p.text,
                 );
                 ui.painter().text(
@@ -434,7 +433,6 @@ impl Popup {
                         };
                         clip_row(
                             ui,
-                            p,
                             &c,
                             r,
                             tex,
@@ -516,7 +514,7 @@ impl Popup {
             if show_preview && !empty {
                 let r = Rect::from_min_max(pos2(left.right() + 8.0, mid.top()), mid.max);
                 if let Some(c) = self.list.get(self.sel).cloned() {
-                    self.preview(ui, s, p, &c, r);
+                    self.preview(ui, s, &c, r);
                 }
             }
         }
@@ -533,7 +531,7 @@ impl Popup {
         } else {
             &CLIP_KEYS
         };
-        footer(ui, p, foot, keys, count, s.current_toast().map(|x| x.0));
+        footer(ui, foot, keys, count, s.current_toast().map(|x| x.0));
 
         match act {
             Some(Act::Use(id, plain, paste)) => {
@@ -579,7 +577,8 @@ impl Popup {
         }
     }
 
-    fn preview(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal, c: &Clip, r: Rect) {
+    fn preview(&mut self, ui: &mut Ui, s: &Arc<Shared>, c: &Clip, r: Rect) {
+        let p = &Pal::now();
         ui.painter().rect(
             r,
             12.0,
@@ -630,13 +629,13 @@ impl Popup {
                             if !c.title.is_empty() {
                                 ui.label(
                                     egui::RichText::new(&c.title)
-                                        .font(t::bold(p, 1.0))
+                                        .font(t::bold(p, 0.0))
                                         .color(p.text),
                                 );
                             }
                             ui.label(
                                 egui::RichText::new(text)
-                                    .font(t::body(p, -0.5))
+                                    .font(t::body(p, -1.0))
                                     .color(p.dim),
                             );
                         });
@@ -662,7 +661,7 @@ impl Popup {
             ui,
             pos2(inner.left(), y + 28.0),
             &t::about_clip(c),
-            t::body(p, -2.5),
+            t::body(p, -2.0),
             p.faint,
             inner.width(),
         );
@@ -689,17 +688,17 @@ pub struct RowLook {
 
 pub fn clip_row(
     ui: &Ui,
-    p: &Pal,
     c: &Clip,
     r: Rect,
     tex: Option<&egui::TextureHandle>,
     look: RowLook,
     folders: &[crate::engine::store::Folder],
 ) {
+    let p = &Pal::now();
     let RowLook { compact, sel } = look;
     let k = if compact { 26.0 } else { 38.0 };
     let sq = Rect::from_center_size(pos2(r.left() + 8.0 + k / 2.0, r.center().y), vec2(k, k));
-    t::tile(ui, p, c, sq, tex);
+    t::tile(ui, c, sq, tex);
     let x = sq.right() + 11.0;
     let mut room = r.right() - x - 30.0;
     if c.pinned {
@@ -713,9 +712,9 @@ pub fn clip_row(
         room -= 18.0;
     }
     let font = if c.title.is_empty() {
-        t::body(p, -0.5)
+        t::body(p, -1.0)
     } else {
-        t::bold(p, -0.5)
+        t::bold(p, -1.0)
     };
     let ink = if sel {
         p.text
@@ -744,7 +743,7 @@ pub fn clip_row(
         ui,
         pos2(mx, r.center().y + 11.0),
         &t::about_clip(c),
-        t::body(p, -2.5),
+        t::body(p, -2.0),
         p.faint,
         room - (mx - x),
     );
@@ -778,14 +777,8 @@ const EMOJI_KEYS: [(&str, &str); 5] = [
     ("Ctrl+1–9", "Quick"),
 ];
 
-fn footer(
-    ui: &mut Ui,
-    p: &Pal,
-    r: Rect,
-    keys: &[(&str, &str)],
-    count: String,
-    toast: Option<String>,
-) {
+fn footer(ui: &mut Ui, r: Rect, keys: &[(&str, &str)], count: String, toast: Option<String>) {
+    let p = &Pal::now();
     ui.painter().hline(
         egui::Rangef::new(r.left() + 1.0, r.right() - 1.0),
         r.top(),
@@ -799,17 +792,17 @@ fn footer(
             ui.spacing_mut().item_spacing.x = 6.0;
             let wide = r.width() > 620.0;
             for &(k, what) in keys.iter().take(if wide { 5 } else { 2 }) {
-                t::keycaps(ui, p, k);
+                t::keycaps(ui, k);
                 ui.label(
                     egui::RichText::new(what)
-                        .font(t::body(p, -2.5))
+                        .font(t::body(p, -2.0))
                         .color(p.faint),
                 );
                 ui.add_space(6.0);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let s = toast.unwrap_or(count);
-                ui.label(egui::RichText::new(s).font(t::body(p, -2.5)).color(p.faint));
+                ui.label(egui::RichText::new(s).font(t::body(p, -2.0)).color(p.faint));
             });
         },
     );
