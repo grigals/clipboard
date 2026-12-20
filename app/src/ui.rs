@@ -1003,23 +1003,34 @@ const NAV_NAMED_WIDTH: f32 = 80.0;
 /// The middle of an entry's icon, from its left edge.
 const NAV_ICON_X: f32 = 22.0;
 
+/// How high the menu's head row is, and how large its name is (13, semibold).
+const SIDE_HEAD_HEIGHT: f32 = 36.0;
+const SIDE_HEAD_SIZE: f32 = 13.0;
+
 /// The button that folds the side menu, and the menu's name beside it.
 pub fn side_head(ui: &mut Ui, s: &Shared, name: &str) {
     let p = &Pal::now();
     let narrow = s.cfg().library.side_icons_only;
-    // In line with the icons below it.
-    ui.add_space(NAV_ICON_X - ICON_BUTTON / 2.0);
-    let tip = if narrow {
-        "Expand the menu (Ctrl+B)"
-    } else {
-        "Collapse the menu (Ctrl+B)"
-    };
-    if icon_button(ui, ic::MENU, tip).clicked() {
-        s.change_cfg(|c| c.library.side_icons_only = !narrow);
-    }
-    if !narrow {
-        ui.label(egui::RichText::new(name).font(bold(p, -2.0)).color(p.faint));
-    }
+    let size = vec2(ui.available_width(), SIDE_HEAD_HEIGHT);
+    ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+        // In line with the icons below it.
+        ui.add_space(NAV_ICON_X - ICON_BUTTON / 2.0);
+        let tip = if narrow {
+            "Expand the menu (Ctrl+B)"
+        } else {
+            "Collapse the menu (Ctrl+B)"
+        };
+        if icon_button(ui, ic::MENU, tip).clicked() {
+            s.change_cfg(|c| c.library.side_icons_only = !narrow);
+        }
+        if !narrow {
+            ui.label(
+                egui::RichText::new(name)
+                    .font(FontId::new(SIDE_HEAD_SIZE, semibold()))
+                    .color(p.text),
+            );
+        }
+    });
 }
 
 /// Names an entry that shows only its icon.
