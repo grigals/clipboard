@@ -1,6 +1,4 @@
-﻿# This computer has no C++ linker, so the build uses the self-contained toolchain in .toolchain.
-# Not part of the published project (see .gitignore).
-[build]
-rustc = "D:/t40/paste-history/.toolchain/toolchains/stable-x86_64-pc-windows-gnu/bin/rustc.exe"
-rustflags = ["-Cdlltool=D:/t40/paste-history/.toolchain/importlib/release/importlib.exe", '--remap-path-prefix=C:/Users/Artur/.cargo=/cargo', '--remap-path-prefix=C:\Users\Artur\.cargo=/cargo', '--remap-path-prefix=D:\t40\paste-history=/src']
-
+# Builds the C runtime into the exe, so it runs on PCs without the Visual C++ runtime installed.
+# Kept here rather than in a workflow, so local, CI and release builds share one cache.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
