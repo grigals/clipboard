@@ -1171,6 +1171,24 @@ fn popup(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     slider(ui, s, p, ("Height", ""), scale(320..=900, " px"), |c| {
         &mut c.popup.height
     });
+    t::group(ui, p, "Main window", |ui| {
+        switch(
+            ui,
+            s,
+            p,
+            "Compact list",
+            "One line for each clip (Ctrl+M)",
+            |c| &mut c.library.compact,
+        );
+        switch(
+            ui,
+            s,
+            p,
+            "Icons only in the side menu",
+            "More room for your clips (Ctrl+B)",
+            |c| &mut c.library.side_icons_only,
+        );
+    });
     if t::button(ui, p, Some(ic::PASTE), "Try Clipboard", Look::Primary).clicked() && !s.demo {
         win::show_popup(s);
     }
@@ -1295,24 +1313,6 @@ fn category_row(ui: &mut Ui, p: &Pal, c: &cat::Category, up: bool, down: bool) -
 fn appearance(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     t::group(ui, p, "", |ui| colours(ui, s, p));
     t::group(ui, p, "Glass", |ui| glass(ui, s, p));
-    t::group(ui, p, "Main window", |ui| {
-        switch(
-            ui,
-            s,
-            p,
-            "Compact list",
-            "One line for each clip (Ctrl+M)",
-            |c| &mut c.library.compact,
-        );
-        switch(
-            ui,
-            s,
-            p,
-            "Icons only in the side menu",
-            "More room for your clips (Ctrl+B)",
-            |c| &mut c.library.side_icons_only,
-        );
-    });
 }
 
 fn colours(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
@@ -1779,6 +1779,29 @@ mod tests {
     #[test]
     fn a_wide_window_centres_the_settings() {
         assert_eq!(column(1820.0), (500.0, COLUMN_MAX));
+    }
+
+    #[test]
+    fn appearance_holds_only_look_settings() {
+        let ctx = egui::Context::default();
+        t::fonts(&ctx);
+        let s = Shared::new(
+            Config::default(),
+            crate::engine::store::Store::memory().unwrap(),
+            true,
+        );
+        let p = Pal::new(&Config::default(), true, true);
+        let mut st = Settings::default();
+        let mut pages_of = |query: &str| {
+            let mut hits = vec![];
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                hits = st.find(ui, &s, &p, query);
+            });
+            out.textures_delta.clear();
+            hits.into_iter().map(|h| h.0).collect::<Vec<_>>()
+        };
+        assert_eq!(pages_of("Icons only"), [Page::Popup]);
+        assert!(!pages_of("Compact list").contains(&Page::Appearance));
     }
 
     #[test]
