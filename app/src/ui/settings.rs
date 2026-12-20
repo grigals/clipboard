@@ -680,12 +680,12 @@ impl Settings {
                 let (r, _) = ui.allocate_exact_size(vec2(MEDAL, MEDAL), Sense::hover());
                 ui.painter()
                     .circle_filled(r.center(), MEDAL / 2.0, t::alpha(col, 40));
-                t::icon_at(ui, r.center(), ch, 18.0, col);
+                t::icon_at(ui, r.center(), ch, 15.0, col);
                 ui.allocate_ui_with_layout(
                     vec2((ui.available_width() - 190.0).max(160.0), MEDAL),
                     Layout::top_down(Align::Min),
                     |ui| {
-                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.spacing_mut().item_spacing.y = 0.0;
                         let (a, b) = update_words(&state, cfg.updates.last_check);
                         ui.label(RichText::new(a).font(t::bold(p, 0.0)).color(p.text));
                         ui.label(RichText::new(b).font(t::body(p, -2.0)).color(p.faint));
@@ -741,74 +741,79 @@ impl Settings {
                 }
             }
         });
-        switch(
-            ui,
-            s,
-            "Check automatically",
-            "Once a day; nothing is downloaded until you choose",
-            |c| &mut c.updates.check,
-        );
-        switch(
-            ui,
-            s,
-            "Include test versions",
-            "Newer, but less tried",
-            |c| &mut c.updates.prereleases,
-        );
-        t::row(
-            ui,
-            "GitHub address",
-            if update::installs_from(&cfg.updates.repository, update::HOME_REPOSITORY) {
-                "Where releases are published, as owner/name"
-            } else {
-                "New versions from here are shown, not installed"
-            },
-            |ui| {
-                let mut text = self
-                    .repo
-                    .clone()
-                    .unwrap_or_else(|| cfg.updates.repository.clone());
-                let good = update::clean_repository(&text).is_some();
-                if !text.trim().is_empty() {
-                    let (r, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
-                    t::icon_at(
-                        ui,
-                        r.center(),
-                        if good { ic::CHECK } else { ic::WARN },
-                        14.0,
-                        if good { p.ok } else { p.warn },
-                    );
-                }
-                let resp = t::field(ui, &mut text, "owner/name", None, 230.0, Id::unique("repo"));
-                if resp.changed() {
-                    let clean = update::clean_repository(&text);
-                    if clean.is_some() || text.trim().is_empty() {
-                        s.change_cfg(|c| c.updates.repository = clean.unwrap_or_default());
-                        let mut u = s.update.lock();
-                        if matches!(
-                            *u,
-                            UpdateState::Available(_)
-                                | UpdateState::Failed(_)
-                                | UpdateState::UpToDate
-                        ) {
-                            *u = UpdateState::Idle;
-                        }
+        t::group(ui, "Checking", |ui| {
+            switch(
+                ui,
+                s,
+                "Check automatically",
+                "Once a day; nothing is downloaded until you choose",
+                |c| &mut c.updates.check,
+            );
+            switch(
+                ui,
+                s,
+                "Include test versions",
+                "Newer, but less tried",
+                |c| &mut c.updates.prereleases,
+            );
+            t::row(
+                ui,
+                "GitHub address",
+                if update::installs_from(&cfg.updates.repository, update::HOME_REPOSITORY) {
+                    "Where releases are published, as owner/name"
+                } else {
+                    "New versions from here are shown, not installed"
+                },
+                |ui| {
+                    let mut text = self
+                        .repo
+                        .clone()
+                        .unwrap_or_else(|| cfg.updates.repository.clone());
+                    let good = update::clean_repository(&text).is_some();
+                    if !text.trim().is_empty() {
+                        let (r, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+                        t::icon_at(
+                            ui,
+                            r.center(),
+                            if good { ic::CHECK } else { ic::WARN },
+                            14.0,
+                            if good { p.ok } else { p.warn },
+                        );
                     }
-                    self.repo = Some(text);
-                } else if resp.lost_focus() {
-                    self.repo = None;
-                }
-            },
-        );
+                    let resp =
+                        t::field(ui, &mut text, "owner/name", None, 200.0, Id::unique("repo"));
+                    if resp.changed() {
+                        let clean = update::clean_repository(&text);
+                        if clean.is_some() || text.trim().is_empty() {
+                            s.change_cfg(|c| c.updates.repository = clean.unwrap_or_default());
+                            let mut u = s.update.lock();
+                            if matches!(
+                                *u,
+                                UpdateState::Available(_)
+                                    | UpdateState::Failed(_)
+                                    | UpdateState::UpToDate
+                            ) {
+                                *u = UpdateState::Idle;
+                            }
+                        }
+                        self.repo = Some(text);
+                    } else if resp.lost_focus() {
+                        self.repo = None;
+                    }
+                },
+            );
+        });
         t::dim(
             ui,
-            "Every download is checked against GitHub's checksum before it can be installed.",
+            "Every download is checked against its published checksum before it is installed. \
+             Nothing installs unless you choose.",
         );
     }
 }
 
-/// The size of the round status mark on the update card, the same in every app.
-const MEDAL: f32 = 42.0;
+/// The size of the round status mark on the update card, the same in every app: with the
+/// card's padding it makes the card 56 high.
+const MEDAL: f32 = 32.0;
 
 /// The icon and colour of the update card's status mark.
 fn medal(state: &UpdateState) -> (char, Color32) {
