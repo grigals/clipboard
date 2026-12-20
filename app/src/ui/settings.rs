@@ -773,7 +773,7 @@ impl Settings {
             });
             if let UpdateState::Downloading(_, k) = &state {
                 ui.add_space(6.0);
-                progress(ui, p, *k);
+                t::progress(ui, p, *k);
             }
             if let UpdateState::Available(r) | UpdateState::Ready(r, _) = &state {
                 if !r.notes.trim().is_empty() {
@@ -870,13 +870,6 @@ fn last_check(at: i64) -> String {
     } else {
         format!("Last checked {}", t::ago(at))
     }
-}
-
-pub fn progress(ui: &mut Ui, p: &Pal, k: f32) {
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
-    ui.painter().rect_filled(r, 3.0, p.card_hover);
-    let fill = Rect::from_min_size(r.min, vec2(r.width() * k.clamp(0.0, 1.0), r.height()));
-    ui.painter().rect_filled(fill, 3.0, p.accent);
 }
 
 fn switch(
