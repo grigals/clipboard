@@ -11,7 +11,7 @@ use crate::ui::{self as t, COLORS, Look, Pal, Pictures, ic};
 use crate::win;
 use egui::{
     Align, Align2, Color32, ColorImage, Id, Key, Layout, Modifiers, Rect, RichText, Sense, Stroke,
-    StrokeKind, TextureFilter, TextureHandle, TextureOptions, Ui, UiBuilder, pos2, vec2,
+    StrokeKind, TextureFilter, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 use image::{RgbaImage, imageops};
 use std::collections::BTreeSet;
@@ -90,13 +90,15 @@ impl Library {
 
     /// `true` when the window's close button was pressed.
     pub fn ui(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal, rect: Rect) -> bool {
-        let bar = Rect::from_min_size(rect.min, vec2(rect.width(), 44.0));
+        let bar = Rect::from_min_size(rect.min, vec2(rect.width(), t::TITLE_BAR));
         let close = t::caption_buttons(ui, p, bar.shrink2(vec2(4.0, 4.0)), true);
-        let mark =
-            Rect::from_center_size(pos2(rect.left() + 27.0, bar.center().y), vec2(24.0, 24.0));
+        let mark = Rect::from_center_size(
+            pos2(rect.left() + t::MARK_X, bar.center().y),
+            Vec2::splat(t::MARK),
+        );
         logo(ui, mark);
         ui.painter().text(
-            pos2(rect.left() + 47.0, bar.center().y),
+            pos2(rect.left() + t::TITLE_X, bar.center().y),
             Align2::LEFT_CENTER,
             "Clipboard",
             t::bold(p, 0.5),

@@ -68,7 +68,7 @@ impl Setup {
         }
         let p = &pal;
         t::backdrop(ui, p, rect, if self.demo { 0 } else { 8 }, self.demo);
-        let bar = Rect::from_min_size(rect.min, vec2(rect.width(), 44.0));
+        let bar = Rect::from_min_size(rect.min, vec2(rect.width(), t::TITLE_BAR));
         let mut close = t::caption_buttons(ui, p, bar.shrink2(vec2(4.0, 4.0)), false);
         let inner = rect.shrink2(vec2(40.0, 0.0));
         let inner = Rect::from_min_max(inner.min + vec2(0.0, 52.0), inner.max - vec2(0.0, 30.0));

@@ -155,10 +155,9 @@ impl Pal {
         } else {
             Color32::from_rgb(244, 246, 251)
         };
-        let t = a.tint as f32 / 100.0;
-        let ta = if !glass {
-            255
-        } else if dark {
+        // Without glass the tint lies half-way over the calm spots `backdrop` paints, as in NetScan.
+        let t = if glass { a.tint as f32 / 100.0 } else { 0.5 };
+        let ta = if dark {
             (70.0 + 180.0 * t) as u8
         } else {
             (110.0 + 145.0 * t) as u8
@@ -479,7 +478,7 @@ fn blob(center: Pos2, radius: f32, c: Color32) -> Shape {
 pub fn backdrop(ui: &Ui, p: &Pal, rect: Rect, round: u8, preview: bool) {
     let painter = ui.painter();
     let c = CornerRadius::same(round);
-    if preview {
+    if preview || !p.glass {
         let (a, b, d) = if p.dark {
             (
                 Color32::from_rgb(20, 26, 58),
@@ -493,7 +492,7 @@ pub fn backdrop(ui: &Ui, p: &Pal, rect: Rect, round: u8, preview: bool) {
                 Color32::from_rgb(160, 228, 236),
             )
         };
-        painter.rect_filled(rect, 0.0, a);
+        painter.rect_filled(rect, c, a);
         let w = rect.width();
         painter.add(blob(
             rect.min + vec2(w * 0.12, rect.height() * 0.2),
@@ -859,6 +858,13 @@ pub fn chip(ui: &mut Ui, p: &Pal, label: &str, dot: Option<Color32>, on_: bool) 
     mark(&resp, label);
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
+
+/// The window's title bar, as in NetScan: the bar is 44 high, the 22 px mark is centred
+/// 27 from the left edge and the name starts at 47.
+pub const TITLE_BAR: f32 = 44.0;
+pub const MARK: f32 = 22.0;
+pub const MARK_X: f32 = 27.0;
+pub const TITLE_X: f32 = 47.0;
 
 /// How wide the side menu is, with names and with icons only.
 pub const SIDE_WIDTH: f32 = 224.0;
@@ -1776,6 +1782,17 @@ mod tests {
         });
         out.textures_delta.clear();
         h
+    }
+
+    #[test]
+    fn without_glass_the_window_tint_is_half_way_over_the_spots() {
+        let mut cfg = Config::default();
+        cfg.appearance.tint = 100;
+        let (glass, plain) = (Pal::new(&cfg, true, true), Pal::new(&cfg, true, false));
+        assert!(glass.glass && !plain.glass);
+        // Solid glass is opaque-ish; the fallback ignores the slider and stays see-through.
+        assert!(glass.tint.a() > plain.tint.a());
+        assert!((100..255).contains(&plain.tint.a()), "{}", plain.tint.a());
     }
 
     #[test]
