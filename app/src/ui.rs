@@ -921,13 +921,29 @@ pub fn keycap(ui: &mut Ui, text: &str) {
     ui.painter().galley(r.center() - g.size() / 2.0, g, p.dim);
 }
 
+/// Keys as caps: `Ctrl+Shift+V` is [Ctrl] + [Shift] + [V]; alternatives, written
+/// `F5 / F8`, are separate combinations joined by a weak slash.
 pub fn keycaps(ui: &mut Ui, keys: &str) {
+    let p = &Pal::now();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        for k in keys.split('+') {
-            keycap(ui, k);
+        for (n, combo) in keys.split(" / ").enumerate() {
+            if n > 0 {
+                key_joint(ui, p, "/");
+            }
+            for (i, k) in combo.split('+').enumerate() {
+                if i > 0 {
+                    key_joint(ui, p, "+");
+                }
+                keycap(ui, k.trim());
+            }
         }
     });
+}
+
+/// The weak `+` or `/` between caps.
+fn key_joint(ui: &mut Ui, p: &Pal, text: &str) {
+    ui.label(egui::RichText::new(text).font(body(p, -2.0)).color(p.faint));
 }
 
 /// A pill that filters the list.
