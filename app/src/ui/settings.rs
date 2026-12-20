@@ -29,7 +29,12 @@ pub enum Page {
 }
 
 /// The widest the settings column grows; wider lines are hard to follow.
-const COLUMN_MAX: f32 = 820.0;
+const COLUMN_MAX: f32 = 720.0;
+/// The least room kept at each side of the column when the window is narrow.
+const COLUMN_SIDE: f32 = 32.0;
+/// The content panel's distance from the window's top, right and bottom edges, and its corners.
+const PANEL_INSET: f32 = 12.0;
+const PANEL_RADIUS: u8 = 12;
 /// Room kept free on the right for the scroll bar.
 const SCROLL_GAP: f32 = 18.0;
 
@@ -321,10 +326,13 @@ impl Settings {
         if (back || before != self.page) && self.recording.take().is_some() {
             win::post(s, win::WM_REKEY);
         }
-        let r = Rect::from_min_max(main.min + vec2(4.0, 0.0), main.max - vec2(12.0, 12.0));
+        let r = Rect::from_min_max(
+            main.min + vec2(4.0, PANEL_INSET),
+            main.max - vec2(PANEL_INSET, PANEL_INSET),
+        );
         ui.painter().rect(
             r,
-            14.0,
+            f32::from(PANEL_RADIUS),
             if p.dark {
                 Color32::from_black_alpha(52)
             } else {
@@ -350,7 +358,11 @@ impl Settings {
         } else {
             ("Find a setting", found.as_str())
         };
-        let inner = Rect::from_min_max(r.min + vec2(28.0, 20.0), r.max - vec2(10.0, 2.0));
+        // The scroll bar's room is taken off again inside, so both sides keep COLUMN_SIDE.
+        let inner = Rect::from_min_max(
+            r.min + vec2(COLUMN_SIDE, 20.0),
+            r.max - vec2(COLUMN_SIDE - SCROLL_GAP, 2.0),
+        );
         ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
             egui::ScrollArea::vertical()
                 .id_salt(("settings", name))
@@ -1769,7 +1781,7 @@ mod tests {
 
     #[test]
     fn a_wide_window_centres_the_settings() {
-        assert_eq!(column(1820.0), (500.0, COLUMN_MAX));
+        assert_eq!(column(1820.0), (550.0, COLUMN_MAX));
     }
 
     fn release(version: &str) -> update::Release {
