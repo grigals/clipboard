@@ -257,6 +257,11 @@ pub struct Appearance {
     /// 0 = clearest glass, 100 = solid.
     pub tint: u32,
     pub accent: String,
+    /// Everything in the window (text and spacing), in percent.
+    pub size: u32,
+    /// Old files kept a text size in points. It is read once, turned into `size`, and
+    /// never written again.
+    #[serde(skip_serializing)]
     pub font_size: f32,
 }
 impl Default for Appearance {
@@ -266,7 +271,8 @@ impl Default for Appearance {
             glass: Glass::Acrylic,
             tint: 42,
             accent: "#5B8CFF".into(),
-            font_size: 14.0,
+            size: 100,
+            font_size: 0.0,
         }
     }
 }
@@ -382,8 +388,27 @@ pub struct Emoji {
     pub tone: u8,
 }
 
-/// The text sizes to choose from.
-pub const FONT_SIZES: std::ops::RangeInclusive<f32> = 11.0..=20.0;
+/// The window size to choose from, in percent, and the step between choices.
+pub const SIZE_PERCENT: std::ops::RangeInclusive<u32> = 70..=200;
+pub const SIZE_STEP: u32 = 10;
+/// The text size, in points, that 100 % stands for. It was the default of the old text setting.
+pub const BASE_TEXT: f32 = 14.0;
+
+/// The size in percent that an old text size in points stands for, clamped to the choices.
+fn size_from_points(points: f32) -> u32 {
+    let percent = (points / BASE_TEXT * 100.0).round();
+    snap_size(if percent.is_finite() {
+        percent as u32
+    } else {
+        100
+    })
+}
+
+/// The nearest step inside the choices.
+pub fn snap_size(percent: u32) -> u32 {
+    let stepped = (percent + SIZE_STEP / 2) / SIZE_STEP * SIZE_STEP;
+    stepped.clamp(*SIZE_PERCENT.start(), *SIZE_PERCENT.end())
+}
 
 pub fn data_dir() -> PathBuf {
     if let Ok(exe) = std::env::current_exe()
@@ -404,10 +429,11 @@ impl Config {
         self.popup.width = self.popup.width.clamp(360, 1400);
         self.popup.height = self.popup.height.clamp(320, 1200);
         self.appearance.tint = self.appearance.tint.min(100);
-        self.appearance.font_size = self
-            .appearance
-            .font_size
-            .clamp(*FONT_SIZES.start(), *FONT_SIZES.end());
+        if self.appearance.font_size > 0.0 {
+            self.appearance.size = size_from_points(self.appearance.font_size);
+            self.appearance.font_size = 0.0;
+        }
+        self.appearance.size = snap_size(self.appearance.size);
         self.history.max_items = self.history.max_items.clamp(20, 20000);
         self.history.max_image_mb = self.history.max_image_mb.clamp(1, 200);
         self.emoji.tone = self.emoji.tone.min(5);
@@ -486,5 +512,47 @@ mod tests {
         let c = c.cleaned();
         assert_eq!(c.shortcuts.popup[0], "Win+V");
         assert_eq!(c.shortcuts.popup.len(), MAX_OPEN_KEYS);
+    }
+
+    fn read(json: &str) -> Config {
+        serde_json::from_str::<Config>(json)
+            .expect("settings parse")
+            .cleaned()
+    }
+
+    #[test]
+    fn an_old_text_size_becomes_a_percent_of_the_old_default() {
+        let size = |pt: &str| {
+            read(&format!(r#"{{"appearance":{{"font_size":{pt}}}}}"#))
+                .appearance
+                .size
+        };
+        assert_eq!(size("14.0"), 100);
+        assert_eq!(size("12.0"), 90);
+        assert_eq!(size("20.0"), 140);
+        assert_eq!(size("11.0"), 80);
+        assert_eq!(size("1.0"), 70);
+        assert_eq!(size("500.0"), 200);
+    }
+
+    #[test]
+    fn a_new_size_is_kept_and_snapped_to_the_steps() {
+        let size = |n: u32| {
+            read(&format!(r#"{{"appearance":{{"size":{n}}}}}"#))
+                .appearance
+                .size
+        };
+        assert_eq!(size(150), 150);
+        assert_eq!(size(153), 150);
+        assert_eq!(size(10), 70);
+        assert_eq!(size(999), 200);
+        assert_eq!(read("{}").appearance.size, 100);
+    }
+
+    #[test]
+    fn the_old_text_size_is_not_written_back() {
+        let c = read(r#"{"appearance":{"font_size":16.0}}"#);
+        let json = serde_json::to_string(&c).expect("settings serialise");
+        assert!(!json.contains("font_size"), "{json}");
     }
 }

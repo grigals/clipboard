@@ -215,6 +215,10 @@ fn run(a: Args) -> eframe::Result {
         Box::new(move |cc| {
             ui::fonts(&cc.egui_ctx);
             cc.egui_ctx.set_zoom_factor(scale);
+            // The Size setting is the only way to zoom, so egui's own Ctrl+/- must not fight it.
+            cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
+            cc.egui_ctx
+                .data_mut(|d| d.insert_temp(ui::demo_zoom_id(), scale));
             #[cfg(feature = "installer")]
             if setup {
                 return Ok(Box::new(SetupApp {
@@ -324,8 +328,28 @@ fn system_dark(ctx: &egui::Context) -> bool {
 
 /// Makes the settings' look the one every widget draws with, and returns its palette.
 fn palette(ctx: &egui::Context, s: &Shared) -> Pal {
-    Look::set(&s.cfg(), system_dark(ctx), s.demo || win::can_glass());
+    let cfg = s.cfg();
+    Look::set(&cfg, system_dark(ctx), s.demo || win::can_glass());
+    ui::apply_size(ctx, cfg.appearance.size);
     Pal::now()
+}
+
+/// Ctrl+wheel (or a pinch) steps the Size setting, as the Size row's buttons do.
+fn wheel_size(ctx: &egui::Context, s: &Shared) {
+    let zoom = ctx.input(|i| i.zoom_delta());
+    if (zoom - 1.0).abs() < 0.001 {
+        return;
+    }
+    let now = s.cfg().appearance.size;
+    let next = if zoom > 1.0 {
+        now + config::SIZE_STEP
+    } else {
+        now.saturating_sub(config::SIZE_STEP)
+    };
+    let next = config::snap_size(next);
+    if next != now {
+        s.change_cfg(|c| c.appearance.size = next);
+    }
 }
 
 impl App {
@@ -445,6 +469,7 @@ impl App {
             }
         }
         let pal = palette(ctx, s);
+        wheel_size(ctx, s);
         let key = (
             s.cfg_rev.load(SeqCst),
             s.main_hwnd.load(SeqCst),
