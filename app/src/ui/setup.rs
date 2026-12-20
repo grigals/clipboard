@@ -2,7 +2,7 @@
 
 use crate::engine::config::{Config, Glass, ThemeMode};
 use crate::install::{self, Options};
-use crate::ui::{self as t, Look, Pal, ic};
+use crate::ui::{self as t, ButtonLook, Look, Pal, ic};
 use egui::{Align, Layout, Rect, RichText, Sense, Ui, UiBuilder, vec2};
 use parking_lot::Mutex;
 use std::path::PathBuf;
@@ -57,9 +57,10 @@ impl Setup {
         cfg.appearance.theme = ThemeMode::System;
         cfg.appearance.glass = Glass::Acrylic;
         let dark = ctx.system_theme().unwrap_or(egui::Theme::Dark) == egui::Theme::Dark;
-        let pal = Pal::new(&cfg, dark, self.demo || crate::win::can_glass());
+        Look::set(&cfg, dark, self.demo || crate::win::can_glass());
+        let pal = Pal::now();
         if self.styled != Some(pal) {
-            t::style(&ctx, &pal);
+            t::style(&ctx);
             let hw = crate::win::own_window("Clipboard Setup");
             if !self.demo {
                 crate::win::glass(hw, Glass::Acrylic, pal.dark);
@@ -67,9 +68,9 @@ impl Setup {
             self.styled = Some(pal);
         }
         let p = &pal;
-        t::backdrop(ui, p, rect, if self.demo { 0 } else { 8 }, self.demo);
+        t::backdrop(ui, rect, if self.demo { 0 } else { 8 }, self.demo);
         let bar = Rect::from_min_size(rect.min, vec2(rect.width(), t::TITLE_BAR));
-        let mut close = t::caption_buttons(ui, p, bar.shrink2(vec2(4.0, 4.0)), false);
+        let mut close = t::caption_buttons(ui, bar.shrink2(vec2(4.0, 4.0)), false);
         let inner = rect.shrink2(vec2(40.0, 0.0));
         let inner = Rect::from_min_max(inner.min + vec2(0.0, 52.0), inner.max - vec2(0.0, 30.0));
         let mut start = false;
@@ -87,7 +88,7 @@ impl Setup {
                         _ => "Install Clipboard",
                     };
                     ui.label(RichText::new(head).font(t::bold(p, 8.0)).color(p.text));
-                    t::dim(ui, p, format!("Version {}", crate::engine::update::VERSION));
+                    t::dim(ui, format!("Version {}", crate::engine::update::VERSION));
                 });
             });
             ui.add_space(16.0);
@@ -97,13 +98,11 @@ impl Setup {
                 Stage::Ask if self.remove => {
                     t::row(
                         ui,
-                        p,
                         "Delete my clips and settings too",
                         "Off: they are kept for next time",
                         |ui| {
                             t::toggle(
                                 ui,
-                                p,
                                 &mut self.delete_clips,
                                 "Delete my clips and settings too",
                             );
@@ -114,24 +113,23 @@ impl Setup {
                     if !self.update {
                         t::row(
                             ui,
-                            p,
                             "Start with Windows",
                             "Ready as soon as you sign in",
                             |ui| {
-                                t::toggle(ui, p, &mut self.opts.autostart, "Start with Windows");
+                                t::toggle(ui, &mut self.opts.autostart, "Start with Windows");
                             },
                         );
-                        t::row(ui, p, "Shortcut on the desktop", "", |ui| {
-                            t::toggle(ui, p, &mut self.opts.desktop, "Shortcut on the desktop");
+                        t::row(ui, "Shortcut on the desktop", "", |ui| {
+                            t::toggle(ui, &mut self.opts.desktop, "Shortcut on the desktop");
                         });
                     }
-                    t::row(ui, p, "Open Clipboard when done", "", |ui| {
-                        t::toggle(ui, p, &mut self.opts.launch, "Open Clipboard when done");
+                    t::row(ui, "Open Clipboard when done", "", |ui| {
+                        t::toggle(ui, &mut self.opts.launch, "Open Clipboard when done");
                     });
                     ui.add_space(4.0);
-                    t::dim(ui, p, "Installs for you only; no administrator needed.");
+                    t::dim(ui, "Installs for you only; no administrator needed.");
                     if self.update {
-                        t::dim(ui, p, "Your clips and settings stay.");
+                        t::dim(ui, "Your clips and settings stay.");
                     }
                 }
                 Stage::Working => {
@@ -151,7 +149,6 @@ impl Setup {
                 }
                 Stage::Done(_) => message(
                     ui,
-                    p,
                     ic::CHECK,
                     p.ok,
                     if self.remove {
@@ -165,7 +162,7 @@ impl Setup {
                         "Press Ctrl + Shift + V in any program"
                     },
                 ),
-                Stage::Failed(e) => message(ui, p, ic::WARN, p.warn, "That didn't work", e),
+                Stage::Failed(e) => message(ui, ic::WARN, p.warn, "That didn't work", e),
             }
         });
         let foot = Rect::from_min_max(
@@ -181,16 +178,16 @@ impl Setup {
                 match &*stage {
                     Stage::Ask => {
                         let (name, look, ch) = match (self.remove, self.update) {
-                            (true, _) => ("Remove", Look::Danger, ic::DELETE),
-                            (_, true) => ("Update", Look::Primary, ic::SYNC),
-                            _ => ("Install", Look::Primary, ic::DOWNLOAD),
+                            (true, _) => ("Remove", ButtonLook::Danger, ic::DELETE),
+                            (_, true) => ("Update", ButtonLook::Primary, ic::SYNC),
+                            _ => ("Install", ButtonLook::Primary, ic::DOWNLOAD),
                         };
-                        start = t::button(ui, p, Some(ch), name, look).clicked();
-                        close |= t::button(ui, p, None, "Cancel", Look::Quiet).clicked();
+                        start = t::button(ui, Some(ch), name, look).clicked();
+                        close |= t::button(ui, None, "Cancel", ButtonLook::Secondary).clicked();
                     }
                     Stage::Working => {}
                     Stage::Done(exe) => {
-                        if t::button(ui, p, None, "Finish", Look::Primary).clicked() {
+                        if t::button(ui, None, "Finish", ButtonLook::Primary).clicked() {
                             match exe {
                                 Some(e) if self.opts.launch => install::launch(e),
                                 None if self.remove => install::remove_self(),
@@ -200,9 +197,9 @@ impl Setup {
                         }
                     }
                     Stage::Failed(_) => {
-                        start =
-                            t::button(ui, p, Some(ic::SYNC), "Try again", Look::Primary).clicked();
-                        close |= t::button(ui, p, None, "Close", Look::Quiet).clicked();
+                        start = t::button(ui, Some(ic::SYNC), "Try again", ButtonLook::Primary)
+                            .clicked();
+                        close |= t::button(ui, None, "Close", ButtonLook::Secondary).clicked();
                     }
                 }
             },
@@ -232,7 +229,8 @@ impl Setup {
     }
 }
 
-fn message(ui: &mut Ui, p: &Pal, ch: char, c: egui::Color32, a: &str, b: &str) {
+fn message(ui: &mut Ui, ch: char, c: egui::Color32, a: &str, b: &str) {
+    let p = &Pal::now();
     ui.add_space(36.0);
     ui.vertical_centered(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(72.0, 72.0), Sense::hover());
