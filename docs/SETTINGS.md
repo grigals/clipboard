@@ -39,7 +39,7 @@ In this order, the first three without a group title, then a **Glass** group:
 | --- | --- | --- |
 | Theme | Same as Windows · Light · Dark | |
 | Accent colour | swatches plus "Any other colour" | Of what is chosen |
-| Text size | in points | In every window |
+| Size | stepper, 70–200 %, step 10 (also Ctrl+wheel) | Of everything in the window, in percent |
 | Glass | Acrylic · Mica · Deep Mica · Off | |
 | See-through | slider | |
 | Compact list | switch | *(says which list)* |
