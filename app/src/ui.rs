@@ -580,7 +580,7 @@ pub fn incognito_tip(r: Response, p: &Pal, on: bool) -> Response {
         ui.set_max_width(TIP_WIDTH);
         ui.label(
             egui::RichText::new(incognito_label(on))
-                .font(bold(p, -0.5))
+                .font(bold(p, -1.0))
                 .color(p.text),
         );
         ui.label(egui::RichText::new(about).font(body(p, -1.0)).color(p.dim));
@@ -649,7 +649,7 @@ pub enum Look {
 
 pub fn button(ui: &mut Ui, p: &Pal, ch: Option<char>, label: &str, look: Look) -> Response {
     let enabled = ui.is_enabled();
-    let font = bold(p, -0.5);
+    let font = bold(p, -1.0);
     let g = ui
         .painter()
         .layout_no_wrap(label.to_string(), font, Color32::PLACEHOLDER);
@@ -751,7 +751,7 @@ pub fn segmented<T: PartialEq + Copy>(
     value: &mut T,
     items: &[(T, &str)],
 ) -> bool {
-    let font = body(p, -0.5);
+    let font = body(p, -1.0);
     let gs: Vec<_> = items
         .iter()
         .map(|i| {
@@ -808,7 +808,7 @@ pub fn segmented<T: PartialEq + Copy>(
 pub fn keycap(ui: &mut Ui, p: &Pal, text: &str) {
     let g = ui
         .painter()
-        .layout_no_wrap(text.to_string(), bold(p, -3.0), p.dim);
+        .layout_no_wrap(text.to_string(), bold(p, -2.0), p.dim);
     let (r, _) = ui.allocate_exact_size(vec2((g.size().x + 12.0).max(22.0), 22.0), Sense::hover());
     ui.painter()
         .rect(r, 6.0, p.card, Stroke::new(1.0, p.line), StrokeKind::Inside);
@@ -828,7 +828,7 @@ pub fn keycaps(ui: &mut Ui, p: &Pal, keys: &str) {
 pub fn chip(ui: &mut Ui, p: &Pal, label: &str, dot: Option<Color32>, on_: bool) -> Response {
     let g = ui
         .painter()
-        .layout_no_wrap(label.to_string(), body(p, -1.5), Color32::PLACEHOLDER);
+        .layout_no_wrap(label.to_string(), body(p, -2.0), Color32::PLACEHOLDER);
     let dw = if dot.is_some() { 14.0 } else { 0.0 };
     let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + dw + 22.0, 28.0), Sense::click());
     let fill = if on_ {
@@ -882,7 +882,7 @@ pub fn side_head(ui: &mut Ui, s: &Shared, p: &Pal, name: &str) {
         s.change_cfg(|c| c.library.side_icons_only = !narrow);
     }
     if !narrow {
-        ui.label(egui::RichText::new(name).font(bold(p, -1.5)).color(p.faint));
+        ui.label(egui::RichText::new(name).font(bold(p, -2.0)).color(p.faint));
     }
 }
 
@@ -1234,7 +1234,7 @@ pub fn heading(ui: &mut Ui, p: &Pal, text: &str) {
 }
 
 pub fn dim(ui: &mut Ui, p: &Pal, text: impl Into<String>) -> Response {
-    ui.label(egui::RichText::new(text).font(body(p, -1.5)).color(p.faint))
+    ui.label(egui::RichText::new(text).font(body(p, -2.0)).color(p.faint))
 }
 
 /// A search or name field in the same glass look.
@@ -1338,7 +1338,7 @@ pub fn lock_screen(ui: &mut Ui, s: &Shared, p: &Pal, r: Rect, password: &mut Str
         c - vec2(0.0, 56.0),
         Align2::CENTER_CENTER,
         "Clipboard is locked",
-        bold(p, 3.0),
+        bold(p, 2.0),
         p.text,
     );
     ui.painter().text(
@@ -1640,6 +1640,38 @@ mod tests {
     use crate::engine::store::Store;
     use egui::{Event, Modifiers, PointerButton, RawInput};
 
+    /// Every `body(p, d)` and `bold(p, d)` in the app, with the step `d` they ask for.
+    #[test]
+    fn text_sizes_use_only_the_shared_steps() {
+        const STEPS: [f32; 6] = [-2.0, -1.0, 0.0, 2.0, 4.0, 8.0];
+        let files = [
+            include_str!("ui.rs"),
+            include_str!("ui/emoji.rs"),
+            include_str!("ui/library.rs"),
+            include_str!("ui/popup.rs"),
+            include_str!("ui/settings.rs"),
+            include_str!("ui/setup.rs"),
+        ];
+        let mut seen = 0;
+        for src in files {
+            for call in ["body(p, ", "bold(p, "] {
+                for part in src.split(call).skip(1) {
+                    let Some((num, _)) = part.split_once(')') else {
+                        continue;
+                    };
+                    let Ok(d) = num.parse::<f32>() else { continue };
+                    seen += 1;
+                    assert!(STEPS.contains(&d), "{call}{num}) is not a shared step");
+                }
+            }
+        }
+        assert!(seen > 20, "found only {seen} calls");
+    }
+
+    #[test]
+    fn the_default_text_size_is_fourteen() {
+        assert_eq!(Config::default().appearance.font_size, 14.0);
+    }
     fn frame(ctx: &egui::Context, s: &Arc<Shared>, lib: &mut library::Library, events: Vec<Event>) {
         let p = Pal::new(&s.cfg(), true, true);
         let rect = Rect::from_min_size(Pos2::ZERO, vec2(1120.0, 720.0));

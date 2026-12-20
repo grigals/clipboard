@@ -367,7 +367,7 @@ impl Settings {
                     let col = Rect::from_min_max(at, pos2(at.x + width, ui.max_rect().bottom()));
                     ui.scope_builder(UiBuilder::new().max_rect(col), |ui| {
                         ui.set_max_width(width);
-                        ui.label(RichText::new(name).font(t::bold(p, 9.0)).color(p.text));
+                        ui.label(RichText::new(name).font(t::bold(p, 8.0)).color(p.text));
                         if !about.is_empty() {
                             t::dim(ui, p, about);
                         }
@@ -739,8 +739,8 @@ impl Settings {
                             ),
                             UpdateState::Failed(e) => ("That didn't work".into(), e.clone()),
                         };
-                        ui.label(RichText::new(a).font(t::bold(p, 1.0)).color(p.text));
-                        ui.label(RichText::new(b).font(t::body(p, -1.5)).color(p.faint));
+                        ui.label(RichText::new(a).font(t::bold(p, 0.0)).color(p.text));
+                        ui.label(RichText::new(b).font(t::body(p, -2.0)).color(p.faint));
                     },
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| match &state {
