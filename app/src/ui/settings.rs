@@ -692,55 +692,19 @@ impl Settings {
         let cfg = s.cfg();
         t::card(ui, p, |ui| {
             ui.horizontal(|ui| {
-                let (ch, col) = match &state {
-                    UpdateState::UpToDate => (ic::CHECK, p.ok),
-                    UpdateState::Available(_)
-                    | UpdateState::Downloading(..)
-                    | UpdateState::Ready(..) => (ic::DOWNLOAD, p.accent),
-                    UpdateState::Failed(_) => (ic::WARN, p.warn),
-                    _ => (ic::SYNC, p.dim),
-                };
-                let (r, _) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::hover());
+                let (ch, col) = medal(&state, p);
+                let (r, _) = ui.allocate_exact_size(vec2(MEDAL, MEDAL), Sense::hover());
                 ui.painter()
-                    .circle_filled(r.center(), 21.0, t::alpha(col, 40));
+                    .circle_filled(r.center(), MEDAL / 2.0, t::alpha(col, 40));
                 t::icon_at(ui, r.center(), ch, 18.0, col);
                 ui.allocate_ui_with_layout(
-                    vec2((ui.available_width() - 190.0).max(160.0), 44.0),
+                    vec2((ui.available_width() - 190.0).max(160.0), MEDAL),
                     Layout::top_down(Align::Min),
                     |ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
-                        let (a, b) = match &state {
-                            UpdateState::Idle => (
-                                format!("Clipboard {}", update::VERSION),
-                                last_check(cfg.updates.last_check),
-                            ),
-                            UpdateState::Checking => {
-                                ("Looking for a new version…".into(), String::new())
-                            }
-                            UpdateState::UpToDate => (
-                                "You have the newest version".into(),
-                                format!("Clipboard {}", update::VERSION),
-                            ),
-                            UpdateState::Available(r) => (
-                                format!("Version {} is available", r.version),
-                                format!(
-                                    "You have {}  ·  {}",
-                                    update::VERSION,
-                                    t::size_text(r.size as i64)
-                                ),
-                            ),
-                            UpdateState::Downloading(r, k) => (
-                                format!("Downloading version {}", r.version),
-                                format!("{:.0} %", k * 100.0),
-                            ),
-                            UpdateState::Ready(r, _) => (
-                                format!("Version {} is ready", r.version),
-                                "Clipboard closes and opens again; your clips stay".into(),
-                            ),
-                            UpdateState::Failed(e) => ("That didn't work".into(), e.clone()),
-                        };
-                        ui.label(RichText::new(a).font(t::bold(p, 1.0)).color(p.text));
-                        ui.label(RichText::new(b).font(t::body(p, -1.5)).color(p.faint));
+                        let (a, b) = update_words(&state, cfg.updates.last_check);
+                        ui.label(RichText::new(a).font(t::bold(p, 0.0)).color(p.text));
+                        ui.label(RichText::new(b).font(t::body(p, -2.0)).color(p.faint));
                     },
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| match &state {
@@ -761,10 +725,13 @@ impl Settings {
                             update::install(s);
                         }
                     }
-                    UpdateState::Checking | UpdateState::Downloading(..) => {
-                        ui.spinner();
+                    UpdateState::Checking | UpdateState::Downloading(..) => {}
+                    UpdateState::Failed(_) => {
+                        if t::button(ui, p, Some(ic::SYNC), "Try again", Look::Primary).clicked() {
+                            update::check(s, true);
+                        }
                     }
-                    _ => {
+                    UpdateState::Idle | UpdateState::UpToDate => {
                         if t::button(ui, p, Some(ic::SYNC), "Check now", Look::Primary).clicked() {
                             update::check(s, true);
                         }
@@ -861,6 +828,51 @@ impl Settings {
             p,
             "Every download is checked against GitHub's checksum before it can be installed.",
         );
+    }
+}
+
+/// The size of the round status mark on the update card, the same in every app.
+const MEDAL: f32 = 42.0;
+
+/// The icon and colour of the update card's status mark.
+fn medal(state: &UpdateState, p: &Pal) -> (char, Color32) {
+    match state {
+        UpdateState::UpToDate => (ic::CHECK, p.ok),
+        UpdateState::Available(_) | UpdateState::Downloading(..) | UpdateState::Ready(..) => {
+            (ic::DOWNLOAD, p.accent)
+        }
+        UpdateState::Failed(_) => (ic::WARN, p.warn),
+        UpdateState::Idle | UpdateState::Checking => (ic::SYNC, p.dim),
+    }
+}
+
+/// The two lines of the update card: what is going on, and a little more about it.
+fn update_words(state: &UpdateState, checked_at: i64) -> (String, String) {
+    let app = format!("Clipboard {}", update::VERSION);
+    match state {
+        UpdateState::Idle => (
+            "Not checked yet".into(),
+            if checked_at == 0 {
+                format!("You have {app}")
+            } else {
+                last_check(checked_at)
+            },
+        ),
+        UpdateState::Checking => ("Checking…".into(), String::new()),
+        UpdateState::UpToDate => ("You have the newest version".into(), app),
+        UpdateState::Available(r) => (
+            format!("{} is available", r.version),
+            format!("You have {app}"),
+        ),
+        UpdateState::Downloading(r, k) => (
+            format!("Downloading {}", r.version),
+            format!("{:.0} %", k * 100.0),
+        ),
+        UpdateState::Ready(r, _) => (
+            format!("{} is ready", r.version),
+            "Clipboard closes and opens again; your clips stay".into(),
+        ),
+        UpdateState::Failed(e) => ("That didn't work".into(), e.clone()),
     }
 }
 
@@ -1786,6 +1798,53 @@ mod tests {
     #[test]
     fn a_wide_window_centres_the_settings() {
         assert_eq!(column(1820.0), (500.0, COLUMN_MAX));
+    }
+
+    fn release(version: &str) -> update::Release {
+        update::Release {
+            version: version.into(),
+            notes: String::new(),
+            page: String::new(),
+            url: String::new(),
+            size: 0,
+            sha256: None,
+            can_install: true,
+        }
+    }
+
+    #[test]
+    fn the_update_card_says_what_the_shared_design_says() {
+        let words = |s: UpdateState| update_words(&s, 0).0;
+        assert_eq!(words(UpdateState::Idle), "Not checked yet");
+        assert_eq!(words(UpdateState::Checking), "Checking…");
+        assert_eq!(words(UpdateState::UpToDate), "You have the newest version");
+        assert_eq!(
+            words(UpdateState::Available(release("0.7.0"))),
+            "0.7.0 is available"
+        );
+        assert_eq!(
+            words(UpdateState::Downloading(release("0.7.0"), 0.5)),
+            "Downloading 0.7.0"
+        );
+        assert_eq!(
+            words(UpdateState::Ready(release("0.7.0"), Default::default())),
+            "0.7.0 is ready"
+        );
+        let (title, sub) = update_words(&UpdateState::Failed("No network".into()), 0);
+        assert_eq!(
+            (title.as_str(), sub.as_str()),
+            ("That didn't work", "No network")
+        );
+        let (_, sub) = update_words(&UpdateState::Available(release("0.7.0")), 0);
+        assert_eq!(sub, format!("You have Clipboard {}", update::VERSION));
+    }
+
+    #[test]
+    fn the_update_medal_is_green_when_current_and_amber_when_failed() {
+        let p = Pal::new(&Config::default(), true, true);
+        assert_eq!(medal(&UpdateState::UpToDate, &p).1, p.ok);
+        assert_eq!(medal(&UpdateState::Failed(String::new()), &p).1, p.warn);
+        assert_eq!(medal(&UpdateState::Available(release("1")), &p).1, p.accent);
     }
 
     #[test]
