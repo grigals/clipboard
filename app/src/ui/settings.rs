@@ -367,7 +367,7 @@ impl Settings {
                     let col = Rect::from_min_max(at, pos2(at.x + width, ui.max_rect().bottom()));
                     ui.scope_builder(UiBuilder::new().max_rect(col), |ui| {
                         ui.set_max_width(width);
-                        ui.label(RichText::new(name).font(t::bold(p, 9.0)).color(p.text));
+                        ui.label(RichText::new(name).font(t::bold(p, 8.0)).color(p.text));
                         if !about.is_empty() {
                             t::dim(ui, p, about);
                         }
@@ -740,7 +740,7 @@ impl Settings {
             });
             if let UpdateState::Downloading(_, k) = &state {
                 ui.add_space(6.0);
-                progress(ui, p, *k);
+                t::progress(ui, p, *k);
             }
             if let UpdateState::Available(r) | UpdateState::Ready(r, _) = &state {
                 if !r.notes.trim().is_empty() {
@@ -882,13 +882,6 @@ fn last_check(at: i64) -> String {
     } else {
         format!("Last checked {}", t::ago(at))
     }
-}
-
-pub fn progress(ui: &mut Ui, p: &Pal, k: f32) {
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
-    ui.painter().rect_filled(r, 3.0, p.card_hover);
-    let fill = Rect::from_min_size(r.min, vec2(r.width() * k.clamp(0.0, 1.0), r.height()));
-    ui.painter().rect_filled(fill, 3.0, p.accent);
 }
 
 fn switch(
@@ -1190,6 +1183,24 @@ fn popup(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     slider(ui, s, p, ("Height", ""), scale(320..=900, " px"), |c| {
         &mut c.popup.height
     });
+    t::group(ui, p, "Main window", |ui| {
+        switch(
+            ui,
+            s,
+            p,
+            "Compact list",
+            "One line for each clip (Ctrl+M)",
+            |c| &mut c.library.compact,
+        );
+        switch(
+            ui,
+            s,
+            p,
+            "Icons only in the side menu",
+            "More room for your clips (Ctrl+B)",
+            |c| &mut c.library.side_icons_only,
+        );
+    });
     if t::button(ui, p, Some(ic::PASTE), "Try Clipboard", Look::Primary).clicked() && !s.demo {
         win::show_popup(s);
     }
@@ -1314,24 +1325,6 @@ fn category_row(ui: &mut Ui, p: &Pal, c: &cat::Category, up: bool, down: bool) -
 fn appearance(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
     t::group(ui, p, "", |ui| colours(ui, s, p));
     t::group(ui, p, "Glass", |ui| glass(ui, s, p));
-    t::group(ui, p, "Main window", |ui| {
-        switch(
-            ui,
-            s,
-            p,
-            "Compact list",
-            "One line for each clip (Ctrl+M)",
-            |c| &mut c.library.compact,
-        );
-        switch(
-            ui,
-            s,
-            p,
-            "Icons only in the side menu",
-            "More room for your clips (Ctrl+B)",
-            |c| &mut c.library.side_icons_only,
-        );
-    });
 }
 
 fn colours(ui: &mut Ui, s: &Arc<Shared>, p: &Pal) {
@@ -1848,6 +1841,29 @@ mod tests {
     }
 
     #[test]
+    fn appearance_holds_only_look_settings() {
+        let ctx = egui::Context::default();
+        t::fonts(&ctx);
+        let s = Shared::new(
+            Config::default(),
+            crate::engine::store::Store::memory().unwrap(),
+            true,
+        );
+        let p = Pal::new(&Config::default(), true, true);
+        let mut st = Settings::default();
+        let mut pages_of = |query: &str| {
+            let mut hits = vec![];
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                hits = st.find(ui, &s, &p, query);
+            });
+            out.textures_delta.clear();
+            hits.into_iter().map(|h| h.0).collect::<Vec<_>>()
+        };
+        assert_eq!(pages_of("Icons only"), [Page::Popup]);
+        assert!(!pages_of("Compact list").contains(&Page::Appearance));
+    }
+
+    #[test]
     fn pages_come_in_the_shared_order() {
         let names: Vec<&str> = PAGES.iter().map(|p| p.2).collect();
         let at = |name| names.iter().position(|n| *n == name).unwrap_or(usize::MAX);
@@ -1864,5 +1880,10 @@ mod tests {
             (at("General"), at("Appearance"), at("About")),
             (0, 1, names.len() - 1)
         );
+        // The shared tail sits together, directly after the app's own pages.
+        assert_eq!(at("Shortcuts") + 1, at("Backup and files"), "{names:?}");
+        assert_eq!(at("Backup and files") + 1, at("Updates"), "{names:?}");
+        assert_eq!(at("Updates") + 1, at("About"), "{names:?}");
+        assert!(at("Lock and encryption") < at("Shortcuts"), "{names:?}");
     }
 }

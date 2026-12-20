@@ -11,7 +11,7 @@ use crate::ui::{self as t, COLORS, Look, Pal, Pictures, ic};
 use crate::win;
 use egui::{
     Align, Align2, Color32, ColorImage, Id, Key, Layout, Modifiers, Rect, RichText, Sense, Stroke,
-    StrokeKind, TextureFilter, TextureHandle, TextureOptions, Ui, UiBuilder, pos2, vec2,
+    StrokeKind, TextureFilter, TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 use image::{RgbaImage, imageops};
 use std::collections::BTreeSet;
@@ -90,16 +90,18 @@ impl Library {
 
     /// `true` when the window's close button was pressed.
     pub fn ui(&mut self, ui: &mut Ui, s: &Arc<Shared>, p: &Pal, rect: Rect) -> bool {
-        let bar = Rect::from_min_size(rect.min, vec2(rect.width(), 44.0));
+        let bar = Rect::from_min_size(rect.min, vec2(rect.width(), t::TITLE_BAR));
         let close = t::caption_buttons(ui, p, bar.shrink2(vec2(4.0, 4.0)), true);
-        let mark =
-            Rect::from_center_size(pos2(rect.left() + 27.0, bar.center().y), vec2(24.0, 24.0));
+        let mark = Rect::from_center_size(
+            pos2(rect.left() + t::MARK_X, bar.center().y),
+            Vec2::splat(t::MARK),
+        );
         logo(ui, mark);
         ui.painter().text(
-            pos2(rect.left() + 47.0, bar.center().y),
+            pos2(rect.left() + t::TITLE_X, bar.center().y),
             Align2::LEFT_CENTER,
             "Clipboard",
-            t::bold(p, 0.5),
+            t::bold(p, 0.0),
             p.text,
         );
         self.view_keys(ui, s);
@@ -381,7 +383,7 @@ impl Library {
         {
             let g = ui
                 .painter()
-                .layout(text, t::body(p, -1.5), p.text, inner.width() - 46.0);
+                .layout(text, t::body(p, -2.0), p.text, inner.width() - 46.0);
             let h = g.size().y + 18.0;
             let b = Rect::from_min_size(pos2(inner.left(), top), vec2(inner.width(), h));
             ui.painter().rect(
@@ -690,7 +692,7 @@ impl Library {
         ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
             ui.label(
                 RichText::new(format!("{} clips selected", ids.len()))
-                    .font(t::bold(p, 6.0))
+                    .font(t::bold(p, 4.0))
                     .color(p.text),
             );
             t::dim(
@@ -790,7 +792,7 @@ impl Library {
                         let fill = Color32::from_rgb(a, b, d);
                         let sw = Rect::from_min_size(inner.min, vec2(inner.width(), (inner.height() * 0.5).min(160.0)));
                         ui.painter().rect(sw, 12.0, fill, Stroke::new(1.0, p.line), StrokeKind::Inside);
-                        ui.painter().text(sw.center(), Align2::CENTER_CENTER, format!("rgb({a}, {b}, {d})"), t::bold(p, 3.0), t::on(fill));
+                        ui.painter().text(sw.center(), Align2::CENTER_CENTER, format!("rgb({a}, {b}, {d})"), t::bold(p, 2.0), t::on(fill));
                         inner.min.y = sw.bottom() + 12.0;
                     }
                     ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
@@ -803,7 +805,7 @@ impl Library {
                                     .frame(egui::Frame::NONE)
                                     .background_color(Color32::TRANSPARENT)
                                     .margin(egui::Margin::ZERO)
-                                    .font(t::body(p, 0.5))
+                                    .font(t::body(p, 0.0))
                                     .text_color(p.text)
                                     .desired_width(inner.width()),
                             );
@@ -920,7 +922,7 @@ impl Library {
                             ui,
                             pos2(row.left() + 46.0, row.center().y + 11.0),
                             &dir,
-                            t::body(p, -2.5),
+                            t::body(p, -2.0),
                             p.faint,
                             row.width() - 56.0,
                         );
@@ -1179,7 +1181,7 @@ pub fn toast(ui: &Ui, s: &Arc<Shared>, p: &Pal, rect: Rect) {
         egui::Order::Foreground,
         Id::unique("toast"),
     ));
-    let g = painter.layout_no_wrap(text, t::body(p, -0.5), p.text);
+    let g = painter.layout_no_wrap(text, t::body(p, -1.0), p.text);
     let size = g.size() + vec2(36.0, 20.0);
     let r = Rect::from_center_size(pos2(rect.center().x, rect.bottom() - 46.0), size);
     painter.rect(

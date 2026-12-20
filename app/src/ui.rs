@@ -1,4 +1,8 @@
 //! Colours, fonts, glass and the small controls every window uses.
+//!
+//! Source of truth: paste-history ui.rs kit. Change there first.
+//! The kit is `card`, `row`, `rows_of`, `heading`, `toggle`, `segmented`, `field`,
+//! `button` and `progress`; the sliders are in settings.rs, as they write settings.
 
 pub mod emoji;
 pub mod library;
@@ -155,10 +159,9 @@ impl Pal {
         } else {
             Color32::from_rgb(244, 246, 251)
         };
-        let t = a.tint as f32 / 100.0;
-        let ta = if !glass {
-            255
-        } else if dark {
+        // Without glass the tint lies half-way over the calm spots `backdrop` paints, as in NetScan.
+        let t = if glass { a.tint as f32 / 100.0 } else { 0.5 };
+        let ta = if dark {
             (70.0 + 180.0 * t) as u8
         } else {
             (110.0 + 145.0 * t) as u8
@@ -479,7 +482,7 @@ fn blob(center: Pos2, radius: f32, c: Color32) -> Shape {
 pub fn backdrop(ui: &Ui, p: &Pal, rect: Rect, round: u8, preview: bool) {
     let painter = ui.painter();
     let c = CornerRadius::same(round);
-    if preview {
+    if preview || !p.glass {
         let (a, b, d) = if p.dark {
             (
                 Color32::from_rgb(20, 26, 58),
@@ -493,7 +496,7 @@ pub fn backdrop(ui: &Ui, p: &Pal, rect: Rect, round: u8, preview: bool) {
                 Color32::from_rgb(160, 228, 236),
             )
         };
-        painter.rect_filled(rect, 0.0, a);
+        painter.rect_filled(rect, c, a);
         let w = rect.width();
         painter.add(blob(
             rect.min + vec2(w * 0.12, rect.height() * 0.2),
@@ -580,7 +583,7 @@ pub fn incognito_tip(r: Response, p: &Pal, on: bool) -> Response {
         ui.set_max_width(TIP_WIDTH);
         ui.label(
             egui::RichText::new(incognito_label(on))
-                .font(bold(p, -0.5))
+                .font(bold(p, -1.0))
                 .color(p.text),
         );
         ui.label(egui::RichText::new(about).font(body(p, -1.0)).color(p.dim));
@@ -649,7 +652,7 @@ pub enum Look {
 
 pub fn button(ui: &mut Ui, p: &Pal, ch: Option<char>, label: &str, look: Look) -> Response {
     let enabled = ui.is_enabled();
-    let font = bold(p, -0.5);
+    let font = bold(p, -1.0);
     let g = ui
         .painter()
         .layout_no_wrap(label.to_string(), font, Color32::PLACEHOLDER);
@@ -751,7 +754,7 @@ pub fn segmented<T: PartialEq + Copy>(
     value: &mut T,
     items: &[(T, &str)],
 ) -> bool {
-    let font = body(p, -0.5);
+    let font = body(p, -1.0);
     let gs: Vec<_> = items
         .iter()
         .map(|i| {
@@ -808,7 +811,7 @@ pub fn segmented<T: PartialEq + Copy>(
 pub fn keycap(ui: &mut Ui, p: &Pal, text: &str) {
     let g = ui
         .painter()
-        .layout_no_wrap(text.to_string(), bold(p, -3.0), p.dim);
+        .layout_no_wrap(text.to_string(), bold(p, -2.0), p.dim);
     let (r, _) = ui.allocate_exact_size(vec2((g.size().x + 12.0).max(22.0), 22.0), Sense::hover());
     ui.painter()
         .rect(r, 6.0, p.card, Stroke::new(1.0, p.line), StrokeKind::Inside);
@@ -828,7 +831,7 @@ pub fn keycaps(ui: &mut Ui, p: &Pal, keys: &str) {
 pub fn chip(ui: &mut Ui, p: &Pal, label: &str, dot: Option<Color32>, on_: bool) -> Response {
     let g = ui
         .painter()
-        .layout_no_wrap(label.to_string(), body(p, -1.5), Color32::PLACEHOLDER);
+        .layout_no_wrap(label.to_string(), body(p, -2.0), Color32::PLACEHOLDER);
     let dw = if dot.is_some() { 14.0 } else { 0.0 };
     let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + dw + 22.0, 28.0), Sense::click());
     let fill = if on_ {
@@ -860,6 +863,13 @@ pub fn chip(ui: &mut Ui, p: &Pal, label: &str, dot: Option<Color32>, on_: bool) 
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
+/// The window's title bar, as in NetScan: the bar is 44 high, the 22 px mark is centred
+/// 27 from the left edge and the name starts at 47.
+pub const TITLE_BAR: f32 = 44.0;
+pub const MARK: f32 = 22.0;
+pub const MARK_X: f32 = 27.0;
+pub const TITLE_X: f32 = 47.0;
+
 /// How wide the side menu is, with names and with icons only.
 pub const SIDE_WIDTH: f32 = 224.0;
 pub const NARROW_SIDE_WIDTH: f32 = 64.0;
@@ -882,7 +892,7 @@ pub fn side_head(ui: &mut Ui, s: &Shared, p: &Pal, name: &str) {
         s.change_cfg(|c| c.library.side_icons_only = !narrow);
     }
     if !narrow {
-        ui.label(egui::RichText::new(name).font(bold(p, -1.5)).color(p.faint));
+        ui.label(egui::RichText::new(name).font(bold(p, -2.0)).color(p.faint));
     }
 }
 
@@ -1228,13 +1238,20 @@ fn row_words(ui: &mut Ui, p: &Pal, title: &str, about: &str, add: impl FnOnce(&m
     });
 }
 
+pub fn progress(ui: &mut Ui, p: &Pal, k: f32) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
+    ui.painter().rect_filled(r, 3.0, p.card_hover);
+    let fill = Rect::from_min_size(r.min, vec2(r.width() * k.clamp(0.0, 1.0), r.height()));
+    ui.painter().rect_filled(fill, 3.0, p.accent);
+}
+
 pub fn heading(ui: &mut Ui, p: &Pal, text: &str) {
     ui.add_space(6.0);
     ui.label(egui::RichText::new(text).font(bold(p, -1.0)).color(p.dim));
 }
 
 pub fn dim(ui: &mut Ui, p: &Pal, text: impl Into<String>) -> Response {
-    ui.label(egui::RichText::new(text).font(body(p, -1.5)).color(p.faint))
+    ui.label(egui::RichText::new(text).font(body(p, -2.0)).color(p.faint))
 }
 
 /// A search or name field in the same glass look.
@@ -1338,7 +1355,7 @@ pub fn lock_screen(ui: &mut Ui, s: &Shared, p: &Pal, r: Rect, password: &mut Str
         c - vec2(0.0, 56.0),
         Align2::CENTER_CENTER,
         "Clipboard is locked",
-        bold(p, 3.0),
+        bold(p, 2.0),
         p.text,
     );
     ui.painter().text(
@@ -1640,6 +1657,38 @@ mod tests {
     use crate::engine::store::Store;
     use egui::{Event, Modifiers, PointerButton, RawInput};
 
+    /// Every `body(p, d)` and `bold(p, d)` in the app, with the step `d` they ask for.
+    #[test]
+    fn text_sizes_use_only_the_shared_steps() {
+        const STEPS: [f32; 6] = [-2.0, -1.0, 0.0, 2.0, 4.0, 8.0];
+        let files = [
+            include_str!("ui.rs"),
+            include_str!("ui/emoji.rs"),
+            include_str!("ui/library.rs"),
+            include_str!("ui/popup.rs"),
+            include_str!("ui/settings.rs"),
+            include_str!("ui/setup.rs"),
+        ];
+        let mut seen = 0;
+        for src in files {
+            for call in ["body(p, ", "bold(p, "] {
+                for part in src.split(call).skip(1) {
+                    let Some((num, _)) = part.split_once(')') else {
+                        continue;
+                    };
+                    let Ok(d) = num.parse::<f32>() else { continue };
+                    seen += 1;
+                    assert!(STEPS.contains(&d), "{call}{num}) is not a shared step");
+                }
+            }
+        }
+        assert!(seen > 20, "found only {seen} calls");
+    }
+
+    #[test]
+    fn the_default_text_size_is_fourteen() {
+        assert_eq!(Config::default().appearance.font_size, 14.0);
+    }
     fn frame(ctx: &egui::Context, s: &Arc<Shared>, lib: &mut library::Library, events: Vec<Event>) {
         let p = Pal::new(&s.cfg(), true, true);
         let rect = Rect::from_min_size(Pos2::ZERO, vec2(1120.0, 720.0));
@@ -1776,6 +1825,17 @@ mod tests {
         });
         out.textures_delta.clear();
         h
+    }
+
+    #[test]
+    fn without_glass_the_window_tint_is_half_way_over_the_spots() {
+        let mut cfg = Config::default();
+        cfg.appearance.tint = 100;
+        let (glass, plain) = (Pal::new(&cfg, true, true), Pal::new(&cfg, true, false));
+        assert!(glass.glass && !plain.glass);
+        // Solid glass is opaque-ish; the fallback ignores the slider and stays see-through.
+        assert!(glass.tint.a() > plain.tint.a());
+        assert!((100..255).contains(&plain.tint.a()), "{}", plain.tint.a());
     }
 
     #[test]
