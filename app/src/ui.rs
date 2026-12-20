@@ -1,4 +1,8 @@
 //! Colours, fonts, glass and the small controls every window uses.
+//!
+//! Source of truth: paste-history ui.rs kit. Change there first.
+//! The kit is `card`, `row`, `rows_of`, `heading`, `toggle`, `segmented`, `field`,
+//! `button` and `progress`; the sliders are in settings.rs, as they write settings.
 
 pub mod emoji;
 pub mod library;
@@ -1226,6 +1230,13 @@ fn row_words(ui: &mut Ui, p: &Pal, title: &str, about: &str, add: impl FnOnce(&m
         );
         ui.with_layout(Layout::right_to_left(Align::Center), add);
     });
+}
+
+pub fn progress(ui: &mut Ui, p: &Pal, k: f32) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
+    ui.painter().rect_filled(r, 3.0, p.card_hover);
+    let fill = Rect::from_min_size(r.min, vec2(r.width() * k.clamp(0.0, 1.0), r.height()));
+    ui.painter().rect_filled(fill, 3.0, p.accent);
 }
 
 pub fn heading(ui: &mut Ui, p: &Pal, text: &str) {
