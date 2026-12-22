@@ -40,6 +40,7 @@ A fast, modern clipboard manager for Windows, written in Rust.
 - **Finds any emoji** – type `:` and a word, such as `:party`, or open the Emoji list, then press `Enter` to paste it.
 - **Keeps what matters** – pin clips or sort them into coloured folders.
 - **Shows only what you use** – hide categories such as Colours or Files and put the rest, folders included, in your own order.
+- **Snips the screen** – drag over any part of the screen, with a magnifier for exact pixels, and the picture becomes a clip.
 - **Works on text** – change case, sort lines, tidy spaces, format JSON, or join several clips.
 - **Looks at home on Windows** – light and dark, your accent colour, and optional Acrylic or Mica glass.
 - **Stays on your PC** – no account and no cloud.
@@ -59,9 +60,17 @@ A fast, modern clipboard manager for Windows, written in Rust.
 | `Ctrl+Shift+V` | Open Clipboard (you can change this) |
 | `Enter` | Paste |
 | `Shift+Enter` | Paste as plain text |
+| `Ctrl+Enter` | Copy without pasting |
 | `Ctrl+1` – `Ctrl+9` | Paste one of the first nine |
 | `Tab` | Next list or folder |
-| `Ctrl+P` | Pin |
+| `Ctrl+P` | Pin the clip |
+| `Ctrl+E` | Edit the clip in the library |
+| `Ctrl+Delete` | Delete the clip |
+| `Ctrl+Shift+P` | Keep Clipboard open while you use other windows |
+
+### Screen snip
+
+Choose **Screen snip** in the tray icon's menu or the library's More menu, or give it a shortcut in Settings › Shortcuts.
 
 ### Emoji
 
@@ -116,11 +125,12 @@ Drag a category or folder in the side list, or right-click it to move or hide it
 - **Incognito** – switch it on and nothing you copy is saved until you switch it off.
 - **Password managers** – copies they mark as private are skipped.
 - **Excluded programs** – choose programs that are never recorded.
+- **Lock and encryption** – off at first. Settings › Lock and encryption encrypts saved clips with your Windows account or with a password of your own.
 - **Limits** – set how many clips to keep and for how long, or clear the history on exit.
 
 If Clipboard ever crashes, it writes a short report to `%APPDATA%\PasteHistory\crashes`. Reports stay on your PC; the newest five are kept for at most 30 days.
 
-Clipboard goes online only to look for updates, which you can turn off, or when you press Translate, which opens Google Translate in your browser with that text. The history is stored **unencrypted** in your Windows profile; see [SECURITY.md](SECURITY.md).
+Clipboard goes online only to look for updates, which you can turn off, or when you press Translate, which opens Google Translate in your browser with that text. The history is stored in your Windows profile, **unencrypted** unless you turn encryption on; see [SECURITY.md](SECURITY.md).
 
 ## Make it yours
 

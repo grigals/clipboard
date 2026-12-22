@@ -344,8 +344,6 @@ impl Library {
         let right = Rect::from_min_max(pos2(left.right(), r.top()), r.max);
         ui.painter()
             .vline(left.right(), r.y_range(), Stroke::new(1.0, p.line));
-        let problems = s.hotkey_problems.lock().clone();
-        let broken = s.cfg_error.lock().clone();
 
         let id_q = Id::unique("library-search");
         if ui
@@ -355,6 +353,53 @@ impl Library {
             ui.memory_mut(|m| m.request_focus(id_q));
         }
         let inner = left.shrink(12.0);
+        let top = self.notices(ui, s, inner);
+        let head = Rect::from_min_size(pos2(inner.left(), top), vec2(inner.width(), 36.0));
+        self.search_row(ui, s, head, id_q);
+        self.list
+            .update(s, &self.q, self.filter, s.cfg().popup.pinned_first);
+        if self.sel.is_none_or(|id| self.list.position(id).is_none()) {
+            self.sel = self.list.get(0).map(|c| c.id);
+            self.multi.clear();
+        }
+        self.multi.retain(|&id| self.list.position(id).is_some());
+        let typing = ui.memory(|m| m.focused().is_some());
+        if !typing && self.ask.is_none() {
+            self.keys(ui, s);
+        }
+        let body = Rect::from_min_max(pos2(inner.left(), head.bottom() + 10.0), inner.max);
+        self.clips(ui, s, body);
+        if self.multi.len() > 1 {
+            self.many(ui, s, right.shrink(20.0));
+        } else if let Some(c) = self
+            .sel
+            .and_then(|id| self.list.all().iter().find(|c| c.id == id))
+            .cloned()
+        {
+            self.detail(ui, s, &c, right.shrink(20.0));
+        } else {
+            t::icon_at(
+                ui,
+                right.center() - vec2(0.0, 30.0),
+                ic::PASTE,
+                40.0,
+                p.faint,
+            );
+            ui.painter().text(
+                right.center() + vec2(0.0, 16.0),
+                Align2::CENTER_CENTER,
+                "Copy something to get started",
+                t::body(p, 0.0),
+                p.faint,
+            );
+        }
+    }
+
+    /// Problems to put right, above the search box. Returns where the list may start.
+    fn notices(&mut self, ui: &Ui, s: &Shared, inner: Rect) -> f32 {
+        let p = &Pal::now();
+        let problems = s.hotkey_problems.lock().clone();
+        let broken = s.cfg_error.lock().clone();
         let mut top = inner.top();
         for (text, page) in problems
             .first()
@@ -399,7 +444,12 @@ impl Library {
             }
             top = b.bottom() + 8.0;
         }
-        let head = Rect::from_min_size(pos2(inner.left(), top), vec2(inner.width(), 36.0));
+        top
+    }
+
+    /// The search box, the compact switch and the More menu.
+    fn search_row(&mut self, ui: &mut Ui, s: &Arc<Shared>, head: Rect, id_q: Id) {
+        let p = &Pal::now();
         ui.scope_builder(
             UiBuilder::new()
                 .max_rect(head)
@@ -453,43 +503,6 @@ impl Library {
                 });
             },
         );
-        self.list
-            .update(s, &self.q, self.filter, s.cfg().popup.pinned_first);
-        if self.sel.is_none_or(|id| self.list.position(id).is_none()) {
-            self.sel = self.list.get(0).map(|c| c.id);
-            self.multi.clear();
-        }
-        self.multi.retain(|&id| self.list.position(id).is_some());
-        let typing = ui.memory(|m| m.focused().is_some());
-        if !typing && self.ask.is_none() {
-            self.keys(ui, s);
-        }
-        let body = Rect::from_min_max(pos2(inner.left(), head.bottom() + 10.0), inner.max);
-        self.clips(ui, s, body);
-        if self.multi.len() > 1 {
-            self.many(ui, s, right.shrink(20.0));
-        } else if let Some(c) = self
-            .sel
-            .and_then(|id| self.list.all().iter().find(|c| c.id == id))
-            .cloned()
-        {
-            self.detail(ui, s, &c, right.shrink(20.0));
-        } else {
-            t::icon_at(
-                ui,
-                right.center() - vec2(0.0, 30.0),
-                ic::PASTE,
-                40.0,
-                p.faint,
-            );
-            ui.painter().text(
-                right.center() + vec2(0.0, 16.0),
-                Align2::CENTER_CENTER,
-                "Copy something to get started",
-                t::body(p, 0.0),
-                p.faint,
-            );
-        }
     }
 
     fn keys(&mut self, ui: &Ui, s: &Arc<Shared>) {
