@@ -67,102 +67,15 @@ impl Setup {
             }
             self.styled = Some(pal);
         }
-        let p = &pal;
         t::backdrop(ui, rect, if self.demo { 0 } else { 8 }, self.demo);
-        let mut close = t::title_bar(ui, rect, "Clipboard Setup", false);
+        let close = t::title_bar(ui, rect, "Clipboard Setup", false);
         let inner = rect.shrink2(vec2(40.0, 0.0));
         let inner = Rect::from_min_max(inner.min + vec2(0.0, 52.0), inner.max - vec2(0.0, 30.0));
-        let mut start = false;
+        let (mut start, mut leave) = (false, false);
         ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
-            ui.horizontal(|ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(60.0, 60.0), Sense::hover());
-                crate::ui::library::logo(ui, r.shrink(4.0));
-                ui.add_space(6.0);
-                ui.vertical(|ui| {
-                    ui.add_space(4.0);
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    let head = match (self.remove, self.update) {
-                        (true, _) => "Remove Clipboard",
-                        (_, true) => "Update Clipboard",
-                        _ => "Install Clipboard",
-                    };
-                    ui.label(RichText::new(head).font(t::bold(p, 8.0)).color(p.text));
-                    t::dim(ui, format!("Version {}", crate::engine::update::VERSION));
-                });
-            });
+            self.heading(ui);
             ui.add_space(16.0);
-            let stage = self.stage.clone();
-            let stage = stage.lock();
-            match &*stage {
-                Stage::Ask if self.remove => {
-                    t::row(
-                        ui,
-                        "Delete my clips and settings too",
-                        "Off: they are kept for next time",
-                        |ui| {
-                            t::toggle(
-                                ui,
-                                &mut self.delete_clips,
-                                "Delete my clips and settings too",
-                            );
-                        },
-                    );
-                }
-                Stage::Ask => {
-                    if !self.update {
-                        t::row(
-                            ui,
-                            "Start with Windows",
-                            "Ready as soon as you sign in",
-                            |ui| {
-                                t::toggle(ui, &mut self.opts.autostart, "Start with Windows");
-                            },
-                        );
-                        t::row(ui, "Shortcut on the desktop", "", |ui| {
-                            t::toggle(ui, &mut self.opts.desktop, "Shortcut on the desktop");
-                        });
-                    }
-                    t::row(ui, "Open Clipboard when done", "", |ui| {
-                        t::toggle(ui, &mut self.opts.launch, "Open Clipboard when done");
-                    });
-                    ui.add_space(4.0);
-                    t::dim(ui, "Installs for you only; no administrator needed.");
-                    if self.update {
-                        t::dim(ui, "Your clips and settings stay.");
-                    }
-                }
-                Stage::Working => {
-                    ui.add_space(50.0);
-                    ui.vertical_centered(|ui| {
-                        ui.add(egui::Spinner::new().size(34.0).color(p.accent));
-                        ui.add_space(10.0);
-                        ui.label(
-                            RichText::new(if self.remove {
-                                "Removing…"
-                            } else {
-                                "Installing…"
-                            })
-                            .color(p.dim),
-                        );
-                    });
-                }
-                Stage::Done(_) => message(
-                    ui,
-                    ic::CHECK,
-                    p.ok,
-                    if self.remove {
-                        "Clipboard was removed"
-                    } else {
-                        "Clipboard is ready"
-                    },
-                    if self.remove {
-                        ""
-                    } else {
-                        "Press Ctrl + Shift + V in any program"
-                    },
-                ),
-                Stage::Failed(e) => message(ui, ic::WARN, p.warn, "That didn't work", e),
-            }
+            self.body(ui);
         });
         let foot = Rect::from_min_max(
             egui::pos2(rect.left() + 40.0, rect.bottom() - 66.0),
@@ -173,58 +86,166 @@ impl Setup {
                 .max_rect(foot)
                 .layout(Layout::right_to_left(Align::Center)),
             |ui| {
-                let stage = self.stage.lock();
-                match &*stage {
-                    Stage::Ask => {
-                        let (name, look, ch) = match (self.remove, self.update) {
-                            (true, _) => ("Remove", ButtonLook::Danger, ic::DELETE),
-                            (_, true) => ("Update", ButtonLook::Primary, ic::SYNC),
-                            _ => ("Install", ButtonLook::Primary, ic::DOWNLOAD),
-                        };
-                        start = t::button(ui, Some(ch), name, look).clicked();
-                        close |= t::button(ui, None, "Cancel", ButtonLook::Secondary).clicked();
-                    }
-                    Stage::Working => {}
-                    Stage::Done(exe) => {
-                        if t::button(ui, None, "Finish", ButtonLook::Primary).clicked() {
-                            match exe {
-                                Some(e) if self.opts.launch => install::launch(e),
-                                None if self.remove => install::remove_self(),
-                                _ => {}
-                            }
-                            close = true;
-                        }
-                    }
-                    Stage::Failed(_) => {
-                        start = t::button(ui, Some(ic::SYNC), "Try again", ButtonLook::Primary)
-                            .clicked();
-                        close |= t::button(ui, None, "Close", ButtonLook::Secondary).clicked();
-                    }
-                }
+                (start, leave) = self.buttons(ui);
             },
         );
         if start && !self.demo {
-            *self.stage.lock() = Stage::Working;
-            let (stage, opts, remove, del) = (
-                self.stage.clone(),
-                self.opts.clone(),
-                self.remove,
-                self.delete_clips,
-            );
-            std::thread::spawn(move || {
-                let r = if remove {
-                    install::uninstall(del).map(|_| None)
-                } else {
-                    install::install(&opts).map(Some)
-                };
-                *stage.lock() = match r {
-                    Ok(x) => Stage::Done(x),
-                    Err(e) => Stage::Failed(e),
-                };
-                ctx.request_repaint();
-            });
+            self.begin(ctx);
         }
-        close
+        close || leave
+    }
+
+    fn heading(&self, ui: &mut Ui) {
+        let p = &Pal::now();
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(60.0, 60.0), Sense::hover());
+            crate::ui::library::logo(ui, r.shrink(4.0));
+            ui.add_space(6.0);
+            ui.vertical(|ui| {
+                ui.add_space(4.0);
+                ui.spacing_mut().item_spacing.y = 2.0;
+                let head = match (self.remove, self.update) {
+                    (true, _) => "Remove Clipboard",
+                    (_, true) => "Update Clipboard",
+                    _ => "Install Clipboard",
+                };
+                ui.label(RichText::new(head).font(t::bold(p, 8.0)).color(p.text));
+                t::dim(ui, format!("Version {}", crate::engine::update::VERSION));
+            });
+        });
+    }
+
+    /// What the window says at each stage.
+    fn body(&mut self, ui: &mut Ui) {
+        let p = &Pal::now();
+        let stage = self.stage.clone();
+        let stage = stage.lock();
+        match &*stage {
+            Stage::Ask if self.remove => {
+                t::row(
+                    ui,
+                    "Delete my clips and settings too",
+                    "Off: they are kept for next time",
+                    |ui| {
+                        t::toggle(
+                            ui,
+                            &mut self.delete_clips,
+                            "Delete my clips and settings too",
+                        );
+                    },
+                );
+            }
+            Stage::Ask => {
+                if !self.update {
+                    t::row(
+                        ui,
+                        "Start with Windows",
+                        "Ready as soon as you sign in",
+                        |ui| {
+                            t::toggle(ui, &mut self.opts.autostart, "Start with Windows");
+                        },
+                    );
+                    t::row(ui, "Shortcut on the desktop", "", |ui| {
+                        t::toggle(ui, &mut self.opts.desktop, "Shortcut on the desktop");
+                    });
+                }
+                t::row(ui, "Open Clipboard when done", "", |ui| {
+                    t::toggle(ui, &mut self.opts.launch, "Open Clipboard when done");
+                });
+                ui.add_space(4.0);
+                t::dim(ui, "Installs for you only; no administrator needed.");
+                if self.update {
+                    t::dim(ui, "Your clips and settings stay.");
+                }
+            }
+            Stage::Working => {
+                ui.add_space(50.0);
+                ui.vertical_centered(|ui| {
+                    ui.add(egui::Spinner::new().size(34.0).color(p.accent));
+                    ui.add_space(10.0);
+                    ui.label(
+                        RichText::new(if self.remove {
+                            "Removing…"
+                        } else {
+                            "Installing…"
+                        })
+                        .color(p.dim),
+                    );
+                });
+            }
+            Stage::Done(_) => message(
+                ui,
+                ic::CHECK,
+                p.ok,
+                if self.remove {
+                    "Clipboard was removed"
+                } else {
+                    "Clipboard is ready"
+                },
+                if self.remove {
+                    ""
+                } else {
+                    "Press Ctrl + Shift + V in any program"
+                },
+            ),
+            Stage::Failed(e) => message(ui, ic::WARN, p.warn, "That didn't work", e),
+        }
+    }
+
+    /// The buttons at the bottom: whether to start, and whether to close.
+    fn buttons(&self, ui: &mut Ui) -> (bool, bool) {
+        let (mut start, mut close) = (false, false);
+        let stage = self.stage.lock();
+        match &*stage {
+            Stage::Ask => {
+                let (name, look, ch) = match (self.remove, self.update) {
+                    (true, _) => ("Remove", ButtonLook::Danger, ic::DELETE),
+                    (_, true) => ("Update", ButtonLook::Primary, ic::SYNC),
+                    _ => ("Install", ButtonLook::Primary, ic::DOWNLOAD),
+                };
+                start = t::button(ui, Some(ch), name, look).clicked();
+                close = t::button(ui, None, "Cancel", ButtonLook::Secondary).clicked();
+            }
+            Stage::Working => {}
+            Stage::Done(exe) => {
+                if t::button(ui, None, "Finish", ButtonLook::Primary).clicked() {
+                    match exe {
+                        Some(e) if self.opts.launch => install::launch(e),
+                        None if self.remove => install::remove_self(),
+                        _ => {}
+                    }
+                    close = true;
+                }
+            }
+            Stage::Failed(_) => {
+                start = t::button(ui, Some(ic::SYNC), "Try again", ButtonLook::Primary).clicked();
+                close = t::button(ui, None, "Close", ButtonLook::Secondary).clicked();
+            }
+        }
+        (start, close)
+    }
+
+    /// Installs or removes on a thread of its own, so the window keeps drawing.
+    fn begin(&self, ctx: egui::Context) {
+        *self.stage.lock() = Stage::Working;
+        let (stage, opts, remove, del) = (
+            self.stage.clone(),
+            self.opts.clone(),
+            self.remove,
+            self.delete_clips,
+        );
+        std::thread::spawn(move || {
+            let r = if remove {
+                install::uninstall(del).map(|_| None)
+            } else {
+                install::install(&opts).map(Some)
+            };
+            *stage.lock() = match r {
+                Ok(x) => Stage::Done(x),
+                Err(e) => Stage::Failed(e),
+            };
+            ctx.request_repaint();
+        });
     }
 }
 

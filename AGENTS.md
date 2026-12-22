@@ -45,7 +45,7 @@ Details: standards/testing.md.
 
 - Crate in `app/`, binary `Clipboard.exe`. `main.rs` parses flags; `engine/` holds clips, settings, store (SQLite), vault (encryption), clipboard watcher and updater, with no egui; `ui/` draws the library, popup, settings, setup and tray menu; `snip.rs` is the screen snip; `win.rs` holds the other Win32 calls.
 - Checks: `python ../app-standards/scripts/appkit.py check` (default features, and `--no-default-features`, the portable build without the installer).
-- Unsafe code is allowed only in `win.rs`, `install.rs`, `emoji_art.rs` and `engine/{sql,vault,clipboard}.rs`.
+- Unsafe code is allowed only in `win.rs`, `win/keys.rs`, `snip.rs`, `install.rs`, `emoji_art.rs` and `engine/{sql,vault,clipboard}.rs`.
 - `--demo` (and every `--screenshot`) uses invented clips in memory: the real `clips.db` is never opened or saved. Never commit or attach a real clip history; it can hold passwords.
 - The exe installs itself when its name contains "setup", or with `--install`; `--install --silent` and `--uninstall --silent` work without a window and close a running copy first. Never run the install test on your own PC: it replaces the installed copy.
 - Updates install only from the repo built in through `APP_REPO`.
