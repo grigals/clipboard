@@ -487,6 +487,7 @@ impl Settings {
                 ("Paste one of the first nine", "Ctrl+1\u{2013}9"),
                 ("Next list or folder", "Tab"),
                 ("Pin or unpin", "Ctrl+P"),
+                ("Show or hide a password or key", "Ctrl+R"),
                 ("Edit in the library", "Ctrl+E"),
                 ("Delete", "Ctrl+Delete"),
                 ("Clear the search, then close", "Esc"),
@@ -623,6 +624,13 @@ impl Settings {
                 "Respect private copies",
                 "Skips what password managers and browsers mark as private",
                 |c| &mut c.privacy.honour_private,
+            );
+            switch(
+                ui,
+                s,
+                "Hide passwords and keys",
+                "Dots in place of passwords, card numbers and API keys, until you choose to see them",
+                |c| &mut c.privacy.hide_secrets,
             );
             switch(
                 ui,

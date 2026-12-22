@@ -74,6 +74,8 @@ pub mod ic {
     pub const LIST: char = '\u{E8FD}';
     pub const DOC: char = '\u{E8E5}';
     pub const EMOJI: char = '\u{E76E}';
+    pub const SHOW: char = '\u{E7B3}';
+    pub const HIDE: char = '\u{ED1A}';
 }
 
 pub const COLORS: [(&str, &str); 8] = [

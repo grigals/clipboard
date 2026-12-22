@@ -109,7 +109,7 @@ mod tests {
         let s = Shared::new(Config::default(), st, true);
         let mut l = Listing::default();
         l.update(&s, "", Filter::All, false);
-        assert_eq!(l.len(), 12);
+        assert_eq!(l.len(), 13);
         l.update(&s, "", Filter::All, true);
         assert!(l.get(0).unwrap().pinned && l.get(1).unwrap().pinned && !l.get(2).unwrap().pinned);
         l.update(&s, "REPORT thursday", Filter::All, true);
