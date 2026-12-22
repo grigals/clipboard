@@ -930,15 +930,32 @@ pub fn keycaps(ui: &mut Ui, keys: &str) {
     let p = &Pal::now();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
+        // Each key, with the sign that joins it to the one before.
+        let mut parts = vec![];
         for (n, combo) in keys.split(" / ").enumerate() {
-            if n > 0 {
-                key_joint(ui, p, "/");
-            }
             for (i, k) in combo.split('+').enumerate() {
-                if i > 0 {
-                    key_joint(ui, p, "+");
-                }
-                keycap(ui, k.trim());
+                let joint = match (n, i) {
+                    (0, 0) => None,
+                    (_, 0) => Some("/"),
+                    _ => Some("+"),
+                };
+                parts.push((joint, k.trim()));
+            }
+        }
+        // At the end of a settings row things are placed from the right, so the last key goes first.
+        let from_right = ui.layout().prefer_right_to_left();
+        if from_right {
+            parts.reverse();
+        }
+        for (joint, k) in parts {
+            if from_right {
+                keycap(ui, k);
+            }
+            if let Some(j) = joint {
+                key_joint(ui, p, j);
+            }
+            if !from_right {
+                keycap(ui, k);
             }
         }
     });
@@ -2188,6 +2205,38 @@ mod tests {
         let (ctx, s, mut lib) = library();
         frame(&ctx, &s, &mut lib, vec![ctrl(egui::Key::Comma)]);
         assert!(lib.settings.is_some());
+    }
+
+    /// The words drawn by `add`, from left to right.
+    fn words(add: impl Fn(&mut Ui)) -> Vec<String> {
+        let ctx = egui::Context::default();
+        fonts(&ctx);
+        Look::set(&Config::default(), true, true);
+        let mut out = ctx.run_ui(RawInput::default(), |ui| add(ui));
+        out.textures_delta.clear();
+        let mut found: Vec<(f32, String)> = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some((t.pos.x, t.galley.text().to_string())),
+                _ => None,
+            })
+            .collect();
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        found.into_iter().map(|f| f.1).collect()
+    }
+
+    #[test]
+    fn keys_read_from_left_to_right_at_either_end_of_a_row() {
+        let want = ["Ctrl", "+", "Shift", "+", "V", "/", "F2"];
+        let keys = "Ctrl+Shift+V / F2";
+        assert_eq!(words(|ui| keycaps(ui, keys)), want);
+        let at_the_right = |ui: &mut Ui| {
+            row(ui, "", "", |ui| keycaps(ui, keys));
+        };
+        let mut got = words(at_the_right);
+        got.retain(|w| !w.is_empty());
+        assert_eq!(got, want);
     }
 
     fn height(add: impl Fn(&mut Ui)) -> f32 {
