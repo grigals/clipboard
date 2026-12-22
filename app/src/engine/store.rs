@@ -742,6 +742,17 @@ impl Store {
             .map(|_| ())
     }
 
+    /// Keeps the words found in a picture, so a search finds it. The picture stays as it is.
+    pub fn set_picture_text(&self, id: i64, t: &str) -> R<()> {
+        self.check_open()?;
+        self.db
+            .run(
+                "UPDATE clips SET text=?2 WHERE id=?1 AND kind=?3",
+                vals![id, &self.put_text(t), Kind::Image.num()],
+            )
+            .map(|_| ())
+    }
+
     pub fn set_folder(&self, id: i64, f: Option<i64>) -> R<()> {
         self.db
             .run("UPDATE clips SET folder=?2 WHERE id=?1", vals![id, f])
@@ -1085,6 +1096,33 @@ mod tests {
             s.list().unwrap().iter().find(|c| c.id == b).unwrap().kind,
             Kind::Link
         );
+    }
+
+    #[test]
+    fn the_words_in_a_picture_are_kept_with_it_and_leave_it_a_picture() {
+        let s = Store::memory().unwrap();
+        s.fill_sample();
+        let pic = |s: &Store| {
+            let l = s.list().unwrap();
+            l.into_iter().find(|c| c.kind == Kind::Image).unwrap()
+        };
+        let before = pic(&s);
+        s.set_picture_text(before.id, "Invoice 42").unwrap();
+        let after = pic(&s);
+        assert_eq!(after.text, "Invoice 42");
+        assert_eq!(after.headline(true), before.headline(true));
+        let c = s.content(before.id).unwrap().unwrap();
+        assert!(c.png.is_some());
+        // Copying the same picture again finds the clip it already has.
+        let again = Content {
+            png: c.png,
+            ..Default::default()
+        };
+        assert_eq!(s.add(&again, "x").unwrap(), before.id);
+        // Only pictures take such words.
+        let t = s.add(&text("one"), "x").unwrap();
+        s.set_picture_text(t, "two").unwrap();
+        assert_eq!(s.list().unwrap()[0].text, "one");
     }
 
     #[test]

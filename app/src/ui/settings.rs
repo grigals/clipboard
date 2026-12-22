@@ -1454,6 +1454,13 @@ fn history(ui: &mut Ui, s: &Arc<Shared>) {
         switch(
             ui,
             s,
+            "Text in pictures",
+            "Reads the words in new pictures on this PC, so a search finds them",
+            |c| &mut c.history.read_images,
+        );
+        switch(
+            ui,
+            s,
             "Files",
             "The list of copied files, not their contents",
             |c| &mut c.history.files,

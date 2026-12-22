@@ -229,11 +229,51 @@ unsafe extern "system" fn background_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
     }
 }
 
+/// Reads new pictures one after another on a thread of its own, so saving never waits.
+fn picture_reader(s: Arc<Shared>) -> mpsc::Sender<i64> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        for id in rx {
+            // A picture that can't be read stays findable by its title and program.
+            let _ = picture_text(&s, id);
+        }
+    });
+    tx
+}
+
+/// The words in a picture clip, read and saved the first time they are asked for.
+fn picture_text(s: &Shared, id: i64) -> Result<String, crate::ocr::OcrError> {
+    let kept = s.store.lock().content(id).ok().flatten();
+    let c = kept.unwrap_or_default();
+    if !c.text.is_empty() {
+        return Ok(c.text);
+    }
+    let text = crate::ocr::read(&c.png.unwrap_or_default())?;
+    if !text.is_empty() {
+        s.with_store(|st| st.set_picture_text(id, &text));
+    }
+    Ok(text)
+}
+
+/// Puts the words in a picture on the clipboard.
+pub fn copy_picture_text(s: &Arc<Shared>, id: i64) {
+    if s.demo {
+        return;
+    }
+    let s = s.clone();
+    std::thread::spawn(move || match picture_text(&s, id) {
+        Ok(t) if t.is_empty() => s.toast("No text found in this picture"),
+        Ok(t) => use_text(&s, t, false),
+        Err(e) => s.toast(e.to_string()),
+    });
+}
+
 /// Starts listening: clipboard, shortcuts and tray icon.
 pub fn start(s: Arc<Shared>) {
     let _ = SHARED.set(s.clone());
     let (tx, rx) = mpsc::channel::<(clipboard::Raw, String)>();
     let _ = CAPTURES.set(parking_lot::Mutex::new(tx));
+    let to_read = picture_reader(s.clone());
     let saver = s.clone();
     std::thread::spawn(move || {
         for (raw, app) in rx {
@@ -249,11 +289,15 @@ pub fn start(s: Arc<Shared>) {
                 }
             }
             let hist = saver.cfg().history.clone();
-            saver.with_store(|st| {
+            let id = saver.with_store(|st| {
                 let id = st.add(&c, &app)?;
                 st.trim(hist.max_items, hist.keep_days)?;
                 Ok(id)
             });
+            // While locked the clip has no number yet.
+            if let Some(id) = id.filter(|&id| id != 0 && c.png.is_some() && hist.read_images) {
+                let _ = to_read.send(id);
+            }
         }
     });
     // SAFETY: the class name and structures outlive the calls that use them, and the window stays on this thread.
