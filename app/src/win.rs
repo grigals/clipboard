@@ -55,6 +55,16 @@ pub fn safe_loading() {
     unsafe { SetDllDirectoryW(none.as_ptr()) };
 }
 
+/// Keeps COM running until the program ends. Without this it stops when the last thread that
+/// started it does, and takes Windows' libraries away from under a thread still using them.
+pub fn keep_com() {
+    static KEPT: OnceLock<bool> = OnceLock::new();
+    KEPT.get_or_init(|| {
+        // SAFETY: no pointers are passed; the use it counts is never given back.
+        unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() }.is_ok()
+    });
+}
+
 pub fn w(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }

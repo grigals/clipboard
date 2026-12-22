@@ -42,6 +42,7 @@ pub fn read(png: &[u8]) -> Result<String, OcrError> {
     let img = image::load_from_memory(png)
         .map_err(|_| OcrError::BadPicture)?
         .to_rgba8();
+    crate::win::keep_com();
     let engine =
         OcrEngine::TryCreateFromUserProfileLanguages().map_err(|_| OcrError::NoLanguage)?;
     let img = resized(img, OcrEngine::MaxImageDimension()?);
