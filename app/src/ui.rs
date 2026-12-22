@@ -12,7 +12,7 @@ pub mod settings;
 pub mod setup;
 pub mod traymenu;
 
-use crate::engine::config::{BASE_TEXT, Config, Glass, ThemeMode};
+use crate::engine::config::{BASE_TEXT, Config, Glass, QUICK_SLOTS, Shortcuts, Slot, ThemeMode};
 use crate::engine::listing::Filter;
 use crate::engine::shared::Shared;
 use crate::engine::store::{Clip, Kind, parse_color};
@@ -1768,6 +1768,30 @@ pub fn about_clip(c: &Clip) -> String {
         }
     }
     parts.join("  ·  ")
+}
+
+/// "Quick paste" in a clip's menu: the slots with their keys. Gives the slot chosen for
+/// the clip, or `Some(None)` to take it out of its slot.
+pub fn quick_menu(ui: &mut Ui, c: &Clip, keys: &Shortcuts) -> Option<Option<usize>> {
+    let mut to = None;
+    ui.menu_button("Quick paste", |ui| {
+        ui.set_min_width(170.0);
+        for n in 0..QUICK_SLOTS {
+            let k = keys.get(Slot::quick(n));
+            let name = match k {
+                "" => format!("{}  ·  no keys", n + 1),
+                k => format!("{}  ·  {k}", n + 1),
+            };
+            if ui.selectable_label(c.slot == Some(n), name).clicked() {
+                to = Some(Some(n));
+                ui.close();
+            }
+        }
+        if c.slot.is_some() && ui.button("Remove its shortcut").clicked() {
+            to = Some(None);
+        }
+    });
+    to
 }
 
 /// The coloured square in front of a clip: its picture, colour or kind.

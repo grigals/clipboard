@@ -713,6 +713,9 @@ impl Library {
         ui.menu_button("Move to folder", |ui| {
             folder_choices(ui, s, &[c.id], folders)
         });
+        if let Some(slot) = t::quick_menu(ui, c, &s.cfg().shortcuts) {
+            s.with_store(|st| st.set_slot(c.id, slot));
+        }
         ui.separator();
         if ui.button("Delete").clicked() {
             self.ask = Some(Ask::DeleteClips(vec![c.id]));
@@ -1039,7 +1042,7 @@ impl Library {
                     ),
                     Ask::Clear => (
                         "Clear the history?".into(),
-                        "Pinned clips and clips in folders stay. This can't be undone.".into(),
+                        "Pinned clips, clips in folders and quick paste clips stay. This can't be undone.".into(),
                         "Clear",
                         ButtonLook::Danger,
                     ),

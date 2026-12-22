@@ -2,7 +2,7 @@
 //! keyboard hook for the ones Windows keeps to itself, such as Win+V.
 
 use super::{h, key};
-use crate::engine::config::{Action, MAX_OPEN_KEYS, Shortcuts};
+use crate::engine::config::{Action, MAX_OPEN_KEYS, QUICK_SLOTS, Shortcuts};
 use crate::engine::shared::Shared;
 use std::ptr::{null, null_mut};
 use std::sync::mpsc;
@@ -115,6 +115,8 @@ pub const PASTE_PLAIN_KEY: i32 = 2;
 pub const LIBRARY_KEY: i32 = 3;
 pub const SNIP_KEY: i32 = 4;
 pub const EMOJI_KEY: i32 = 5;
+const QUICK_KEY: i32 = 20;
+pub const QUICK_KEYS: std::ops::Range<i32> = QUICK_KEY..QUICK_KEY + QUICK_SLOTS as i32;
 const OPEN_KEY: i32 = 10;
 pub const OPEN_KEYS: std::ops::Range<i32> = OPEN_KEY..OPEN_KEY + MAX_OPEN_KEYS as i32;
 
@@ -124,15 +126,17 @@ const RETRY_MS: u32 = 5000;
 
 /// Every hotkey number this app may have registered.
 fn hotkey_ids() -> impl Iterator<Item = i32> {
-    (1..=EMOJI_KEY).chain(OPEN_KEYS)
+    (1..=EMOJI_KEY).chain(OPEN_KEYS).chain(QUICK_KEYS)
 }
 
 /// The hotkey number for each set shortcut, with its keys; a repeat of earlier keys is left
-/// out, because Settings already warns about it and Windows would refuse it anyway.
-fn hotkeys(c: &Shortcuts) -> Vec<(i32, String)> {
+/// out, because Settings already warns about it and Windows would refuse it anyway. So are
+/// the keys of quick slots that aren't `filled`, which other programs may need.
+fn hotkeys(c: &Shortcuts, filled: &[usize]) -> Vec<(i32, String)> {
     c.all()
         .into_iter()
         .filter(|&(slot, _)| !c.repeats(slot))
+        .filter(|(slot, _)| slot.action != Action::Quick || filled.contains(&slot.n))
         .map(|(slot, keys)| {
             let id = match slot.action {
                 Action::Open => OPEN_KEY + slot.n as i32,
@@ -140,6 +144,7 @@ fn hotkeys(c: &Shortcuts) -> Vec<(i32, String)> {
                 Action::Library => LIBRARY_KEY,
                 Action::Screenshot => SNIP_KEY,
                 Action::Emoji => EMOJI_KEY,
+                Action::Quick => QUICK_KEY + slot.n as i32,
             };
             (id, keys.to_string())
         })
@@ -156,7 +161,7 @@ pub fn register_keys(hwnd: HWND, s: &Shared) {
         // SAFETY: called on the thread that owns `hwnd`; no pointers are passed.
         unsafe { UnregisterHotKey(hwnd, id) };
     }
-    for (id, keys) in hotkeys(&c) {
+    for (id, keys) in hotkeys(&c, &s.filled_slots()) {
         // "Ctrl+V" and "Control+V" are the same keys, though spelled differently.
         let Some((mods, vk)) = parse_keys(&keys).filter(|k| !taken.contains(k)) else {
             bad.push(keys);
@@ -562,7 +567,7 @@ mod tests {
         let mut c = Config::default().shortcuts;
         c.popup = vec!["Ctrl+Shift+V".into(), "Win+V".into(), "ctrl+shift+v".into()];
         c.library = "Win+V".into();
-        let ids = hotkeys(&c);
+        let ids = hotkeys(&c, &[]);
         assert_eq!(
             ids,
             [
@@ -572,5 +577,33 @@ mod tests {
             ]
         );
         assert!(ids.iter().all(|&(id, _)| hotkey_ids().any(|x| x == id)));
+    }
+
+    #[test]
+    fn a_quick_slot_takes_its_keys_only_while_it_holds_a_clip() {
+        let mut c = Config::default().shortcuts;
+        c.quick[1] = "Ctrl+Alt+F2".into();
+        c.quick[4] = String::new();
+        let ids = |filled: &[usize]| {
+            let mut v = hotkeys(&c, filled);
+            v.retain(|(id, _)| QUICK_KEYS.contains(id));
+            v
+        };
+        assert!(ids(&[]).is_empty());
+        assert_eq!(
+            ids(&[0, 1, 4]),
+            [
+                (QUICK_KEY, "Ctrl+Alt+1".to_string()),
+                (QUICK_KEY + 1, "Ctrl+Alt+F2".to_string()),
+            ]
+        );
+        assert!(
+            QUICK_KEYS
+                .chain(OPEN_KEYS)
+                .all(|k| hotkey_ids().any(|x| x == k))
+        );
+        for keys in Config::default().shortcuts.quick {
+            assert!(parse_keys(&keys).is_some(), "{keys}");
+        }
     }
 }

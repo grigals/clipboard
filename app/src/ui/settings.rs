@@ -2,7 +2,8 @@
 
 use crate::engine::categories as cat;
 use crate::engine::config::{
-    Action, Config, Glass, MAX_OPEN_KEYS, Place, SIZE_PERCENT, SIZE_STEP, Slot, ThemeMode,
+    Action, Config, Glass, MAX_OPEN_KEYS, Place, QUICK_SLOTS, SIZE_PERCENT, SIZE_STEP, Slot,
+    ThemeMode,
 };
 use crate::engine::languages;
 use crate::engine::shared::Shared;
@@ -394,6 +395,7 @@ impl Settings {
         let p = &Pal::now();
         let cfg = s.cfg();
         let keys = &cfg.shortcuts;
+        let clips = s.clips();
         let problems = s.hotkey_problems.lock().clone();
         let mut set: Option<(Slot, String)> = None;
         let mut show = |ui: &mut Ui, (slot, name, about): (Slot, &str, &str)| {
@@ -457,6 +459,19 @@ impl Settings {
                 }
             });
         }
+        t::group(ui, "Quick paste", |ui| {
+            t::dim(
+                ui,
+                "Right-click a clip and choose Quick paste; its keys then paste it into any window.",
+            );
+            for n in 0..QUICK_SLOTS {
+                let clip = clips.iter().find(|c| c.slot == Some(n));
+                let about = clip.map_or("No clip yet".into(), |c| {
+                    c.headline(cfg.privacy.hide_secrets)
+                });
+                show(ui, (Slot::quick(n), &format!("Clip {}", n + 1), &about));
+            }
+        });
         if let Some(slot) = self.recording {
             ui.ctx().request_repaint_after_secs(0.03);
             if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -636,7 +651,7 @@ impl Settings {
                 ui,
                 s,
                 "Clear the history when Clipboard quits",
-                "Pinned clips and folders stay",
+                "Pinned clips, folders and quick paste clips stay",
                 |c| &mut c.privacy.clear_on_exit,
             );
         });
@@ -1411,7 +1426,10 @@ fn history(ui: &mut Ui, s: &Arc<Shared>) {
         slider(
             ui,
             s,
-            ("Keep at most", "Pinned clips and folders don't count"),
+            (
+                "Keep at most",
+                "Pinned clips, folders and quick paste clips don't count",
+            ),
             Scale {
                 log: true,
                 ..scale(20..=20000, " clips")

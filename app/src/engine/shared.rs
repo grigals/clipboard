@@ -348,11 +348,27 @@ impl Shared {
                 st.folders().unwrap_or_default(),
             )
         };
+        let slots = |c: &[Clip]| {
+            let mut v: Vec<_> = c.iter().filter_map(|c| c.slot).collect();
+            v.sort_unstable();
+            v
+        };
+        let filled = slots(&c);
+        let refilled = filled != slots(&self.clips());
         *self.clips.write() = Arc::new(c);
+        // The keys of a slot belong to other programs while it is empty.
+        if refilled && !self.demo {
+            crate::win::post(self, crate::win::WM_REKEY);
+        }
         *self.folders.write() = Arc::new(f);
         *self.searchable.lock() = None;
         self.rev.fetch_add(1, SeqCst);
         self.repaint_all();
+    }
+
+    /// The quick slots that hold a clip.
+    pub fn filled_slots(&self) -> Vec<usize> {
+        self.clips().iter().filter_map(|c| c.slot).collect()
     }
 
     /// Runs a change on the store and refreshes every window.
