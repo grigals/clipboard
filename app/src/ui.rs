@@ -4,6 +4,7 @@
 //! The kit is `card`, `row`, `rows_of`, `heading`, `toggle`, `segmented`, `field`,
 //! `button` and `progress`; the sliders are in settings.rs, as they write settings.
 
+pub mod code;
 pub mod emoji;
 pub mod library;
 pub mod popup;
@@ -2244,7 +2245,9 @@ mod tests {
     }
 
     #[test]
-    fn row_hints_read_at_four_and_a_half_to_one_on_a_card_in_both_themes() {
+    fn row_hints_and_code_read_at_four_and_a_half_to_one_on_a_card_in_both_themes() {
+        use crate::engine::config::CodeColours;
+        use crate::engine::syntax::Part;
         for dark in [true, false] {
             let look = Look {
                 dark,
@@ -2261,6 +2264,12 @@ mod tests {
             let card = over(p.card, window);
             let c = contrast(p.faint, card);
             assert!(c >= 4.5, "dark={dark}: hint contrast {c:.2}");
+            for colours in [CodeColours::Soft, CodeColours::Bright, CodeColours::Warm] {
+                for part in [Part::Name, Part::Word, Part::Text, Part::Number] {
+                    let c = contrast(p.code(colours, part), card);
+                    assert!(c >= 4.5, "dark={dark}: {colours:?} {part:?} {c:.2}");
+                }
+            }
         }
     }
 

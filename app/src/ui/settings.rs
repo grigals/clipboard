@@ -2,8 +2,8 @@
 
 use crate::engine::categories as cat;
 use crate::engine::config::{
-    Action, Config, Glass, MAX_OPEN_KEYS, Place, QUICK_SLOTS, SIZE_PERCENT, SIZE_STEP, Slot,
-    ThemeMode,
+    Action, CodeColours, Config, Glass, MAX_OPEN_KEYS, Place, QUICK_SLOTS, SIZE_PERCENT, SIZE_STEP,
+    Slot, ThemeMode,
 };
 use crate::engine::languages;
 use crate::engine::shared::Shared;
@@ -1370,6 +1370,21 @@ fn colours(ui: &mut Ui, s: &Arc<Shared>) {
             if t::swatch(ui, c, name, chosen).clicked() {
                 s.change_cfg(|x| x.appearance.accent = c.to_string());
             }
+        }
+    });
+    t::row(ui, "Code", "JSON, XML and program code in clips", |ui| {
+        let mut v = cfg.appearance.code_colours;
+        if t::segmented(
+            ui,
+            &mut v,
+            &[
+                (CodeColours::Soft, "Soft"),
+                (CodeColours::Bright, "Bright"),
+                (CodeColours::Warm, "Warm"),
+                (CodeColours::Off, "Off"),
+            ],
+        ) {
+            s.change_cfg(|c| c.appearance.code_colours = v);
         }
     });
     t::row(

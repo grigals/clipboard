@@ -277,6 +277,16 @@ pub enum Glass {
     Off,
 }
 
+/// The colours JSON, XML and code are shown in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CodeColours {
+    Soft,
+    Bright,
+    Warm,
+    Off,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Appearance {
@@ -285,6 +295,7 @@ pub struct Appearance {
     /// 0 = clearest glass, 100 = solid.
     pub tint: u32,
     pub accent: String,
+    pub code_colours: CodeColours,
     /// Everything in the window (text and spacing), in percent.
     pub size: u32,
     /// Old files kept a text size in points. It is read once, turned into `size`, and
@@ -299,6 +310,7 @@ impl Default for Appearance {
             glass: Glass::Acrylic,
             tint: 42,
             accent: "#5B8CFF".into(),
+            code_colours: CodeColours::Soft,
             size: 100,
             font_size: 0.0,
         }
