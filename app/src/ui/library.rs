@@ -2,6 +2,7 @@
 
 use crate::engine::categories as cat;
 use crate::engine::listing::{Filter, Listing};
+use crate::engine::secrets;
 use crate::engine::shared::{Goto, Shared, TOAST_SECONDS};
 use crate::engine::store::{Clip, Folder, Kind, parse_color};
 use crate::engine::textops::{OPS, percent};
@@ -14,8 +15,30 @@ use egui::{
     StrokeKind, TextureFilter, TextureHandle, TextureOptions, Ui, UiBuilder, pos2, vec2,
 };
 use image::{RgbaImage, imageops};
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::sync::Arc;
+
+/// The words of the open clip with its secrets hidden, worked out once for each text.
+#[derive(Default)]
+struct Veil {
+    text: String,
+    masked: Option<String>,
+}
+
+impl Veil {
+    /// `None` when there is nothing to hide.
+    fn over(&mut self, text: &str) -> Option<&str> {
+        if self.text != text {
+            self.text = text.into();
+            self.masked = match secrets::mask(text) {
+                Cow::Owned(m) => Some(m),
+                Cow::Borrowed(_) => None,
+            };
+        }
+        self.masked.as_deref()
+    }
+}
 
 #[derive(Clone)]
 enum Ask {
@@ -38,6 +61,9 @@ pub struct Library {
     undo: Option<(i64, String)>,
     to: Option<i64>,
     password: String,
+    /// The clip whose passwords and keys are shown.
+    revealed: Option<i64>,
+    veil: Veil,
 }
 
 impl Default for Library {
@@ -55,6 +81,8 @@ impl Default for Library {
             undo: None,
             to: None,
             password: String::new(),
+            revealed: None,
+            veil: Veil::default(),
         }
     }
 }
@@ -571,6 +599,7 @@ impl Library {
         let folders = s.folders();
         let ctx = ui.ctx().clone();
         let compact = s.cfg().library.compact;
+        let hide = s.cfg().privacy.hide_secrets;
         let h = if compact { 36.0 } else { 58.0 };
         ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
@@ -620,10 +649,10 @@ impl Library {
                         &c,
                         wide,
                         tex,
-                        crate::ui::popup::RowLook { compact, sel },
+                        crate::ui::popup::RowLook { compact, sel, hide },
                         &folders,
                     );
-                    let head = c.headline();
+                    let head = c.headline(hide);
                     resp.widget_info(move || {
                         egui::WidgetInfo::selected(
                             egui::Role::ListBoxOption,
@@ -756,6 +785,15 @@ impl Library {
             self.edit = Some((c.id, c.title.clone(), c.text.clone()));
         }
         let folders = s.folders();
+        if self.revealed.is_some_and(|id| id != c.id) {
+            self.revealed = None;
+        }
+        let can_hide = s.cfg().privacy.hide_secrets && matches!(c.kind, Kind::Text | Kind::Link);
+        let masked = can_hide
+            .then(|| self.veil.over(&c.text))
+            .flatten()
+            .map(String::from);
+        let revealed = self.revealed == Some(c.id);
         ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
             // What is being shown, and where it lives.
             ui.horizontal(|ui| {
@@ -810,6 +848,10 @@ impl Library {
                     }
                     ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
                         egui::ScrollArea::vertical().id_salt(("edit", c.id)).auto_shrink([false, false]).show(ui, |ui| {
+                            if let Some(m) = masked.as_ref().filter(|_| !revealed) {
+                                ui.label(RichText::new(m).font(t::body(p, 0.0)).color(p.text));
+                                return;
+                            }
                             let Some(e) = &mut self.edit else { return };
                             let resp = ui.add_sized(
                                 vec2(inner.width(), inner.height()),
@@ -824,6 +866,8 @@ impl Library {
                             );
                             if resp.changed() {
                                 let text = e.2.clone();
+                                // What is being typed doesn't turn into dots.
+                                self.revealed = Some(c.id);
                                 s.with_store(|st| st.set_text(c.id, &text));
                             }
                         });
@@ -834,6 +878,12 @@ impl Library {
             ui.scope_builder(UiBuilder::new().max_rect(bar).layout(Layout::left_to_right(Align::Center)), |ui| {
                 if t::button(ui, Some(ic::COPY), "Copy", ButtonLook::Primary).clicked() {
                     win::use_clips(s, &[c.id], false, false);
+                }
+                if masked.is_some() {
+                    let (icon, name) = if revealed { (ic::HIDE, "Hide") } else { (ic::SHOW, "Show") };
+                    if t::button(ui, Some(icon), name, ButtonLook::Secondary).clicked() {
+                        self.revealed = (!revealed).then_some(c.id);
+                    }
                 }
                 match c.kind {
                     Kind::Text | Kind::Link | Kind::Color => {

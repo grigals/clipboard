@@ -309,6 +309,8 @@ pub struct Privacy {
     pub honour_private: bool,
     pub excluded_apps: Vec<String>,
     pub clear_on_exit: bool,
+    /// Passwords, card numbers and API keys show as dots until revealed.
+    pub hide_secrets: bool,
 }
 /// When an encrypted history locks again. Whether it is encrypted, and how, is kept with the
 /// clips themselves, not here.
@@ -345,6 +347,7 @@ impl Default for Privacy {
             .map(String::from)
             .to_vec(),
             clear_on_exit: false,
+            hide_secrets: true,
         }
     }
 }

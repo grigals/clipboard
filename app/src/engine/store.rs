@@ -1,5 +1,6 @@
 //! Clips and folders, kept in a SQLite file.
 
+use crate::engine::secrets;
 use crate::engine::sql::{Db, Error, Result as R, Row, Val};
 use crate::engine::vault::{self, ClipKey, Cost, Method, PasswordLock, VaultError};
 use serde::{Deserialize, Serialize};
@@ -63,9 +64,12 @@ pub struct Clip {
     pub rich: bool,
 }
 
+/// More than fits on a line in any window.
+const HEADLINE_CHARS: usize = 400;
+
 impl Clip {
-    /// One line that stands for the clip in a list.
-    pub fn headline(&self) -> String {
+    /// One line that stands for the clip in a list, its secrets hidden when `hide` is on.
+    pub fn headline(&self, hide: bool) -> String {
         if !self.title.is_empty() {
             return self.title.clone();
         }
@@ -84,7 +88,7 @@ impl Clip {
                 }
             }
             _ => {
-                let s: String = self.text.chars().take(400).collect();
+                let s = secrets::start(&self.text, HEADLINE_CHARS, hide);
                 s.split_whitespace().collect::<Vec<_>>().join(" ")
             }
         }
@@ -896,6 +900,14 @@ impl Store {
         let code = self.add_folder("Code snippets", "#3CCB9B").ok();
         let _ = self.add_folder("Addresses", "#F2A65A");
         let items = [
+            Sample {
+                text: "Test server\nuser: demo\npassword: not-a-real-one-42",
+                app: "Notepad",
+                ago: 6400,
+                pinned: false,
+                folder: None,
+                title: "",
+            },
             Sample {
                 text: "cargo build --release && cargo test",
                 app: "Terminal",

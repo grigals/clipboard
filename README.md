@@ -66,6 +66,7 @@ A fast, modern clipboard manager for Windows, written in Rust.
 | `Ctrl+P` | Pin the clip |
 | `Ctrl+E` | Edit the clip in the library |
 | `Ctrl+Delete` | Delete the clip |
+| `Ctrl+R` | Show or hide a password or key |
 | `Ctrl+Shift+P` | Keep Clipboard open while you use other windows |
 
 ### Screen snip
@@ -123,6 +124,7 @@ Drag a category or folder in the side list, or right-click it to move or hide it
 </details>
 
 - **Incognito** – switch it on and nothing you copy is saved until you switch it off.
+- **Passwords and keys** – passwords, card numbers and API keys in a clip show as dots until you press `Ctrl+R` or **Show**. This only hides them on screen; pasting still gives the real text.
 - **Password managers** – copies they mark as private are skipped.
 - **Excluded programs** – choose programs that are never recorded.
 - **Lock and encryption** – off at first. Settings › Lock and encryption encrypts saved clips with your Windows account or with a password of your own.
