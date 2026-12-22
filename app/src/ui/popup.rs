@@ -7,6 +7,7 @@ use crate::engine::listing::{Filter, Listing};
 use crate::engine::secrets;
 use crate::engine::shared::{Goto, Shared};
 use crate::engine::store::{Clip, Folder, Kind, parse_color};
+use crate::ui::code::Coloured;
 use crate::ui::emoji::{Pick, Picker};
 use crate::ui::{self as t, Pal, Pictures, ic};
 use crate::win;
@@ -29,6 +30,7 @@ pub struct Popup {
     password: String,
     /// The clip whose passwords and keys are shown.
     revealed: Option<i64>,
+    code: Coloured,
 }
 
 impl Default for Popup {
@@ -45,6 +47,7 @@ impl Default for Popup {
             emoji: Picker::default(),
             password: String::new(),
             revealed: None,
+            code: Coloured::default(),
         }
     }
 }
@@ -652,6 +655,12 @@ impl Popup {
                                         .font(t::bold(p, 0.0))
                                         .color(p.text),
                                 );
+                            }
+                            let colours = s.cfg().appearance.code_colours;
+                            let width = ui.available_width();
+                            if let Some(job) = self.code.job(p, colours, &c.text, text, width) {
+                                ui.label(job);
+                                return;
                             }
                             ui.label(
                                 egui::RichText::new(text.as_ref())

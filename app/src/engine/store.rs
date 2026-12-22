@@ -963,6 +963,14 @@ impl Store {
                 title: "Received, reply by Friday",
             },
             Sample {
+                text: "{\n  \"city\": \"Example Town\",\n  \"population\": 48200,\n  \"twinned\": true,\n  \"parks\": [\"North\", \"Riverside\"]\n}",
+                app: "Code",
+                ago: 2900,
+                pinned: false,
+                folder: None,
+                title: "",
+            },
+            Sample {
                 text: "#E8618C",
                 app: "Figma",
                 ago: 2400,

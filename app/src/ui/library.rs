@@ -7,9 +7,11 @@ use crate::engine::shared::{Goto, Shared, TOAST_SECONDS};
 use crate::engine::store::{Clip, Folder, Kind, parse_color};
 use crate::engine::textops::{OPS, percent};
 use crate::engine::update::UpdateState;
+use crate::ui::code::Coloured;
 use crate::ui::settings::{Page, Settings};
 use crate::ui::{self as t, ButtonLook, COLORS, Pal, Pictures, ic};
 use crate::win;
+use egui::text::LayoutJob;
 use egui::{
     Align, Align2, Color32, ColorImage, Id, Key, Layout, Modifiers, Rect, RichText, Sense, Stroke,
     StrokeKind, TextureFilter, TextureHandle, TextureOptions, Ui, UiBuilder, pos2, vec2,
@@ -64,6 +66,7 @@ pub struct Library {
     /// The clip whose passwords and keys are shown.
     revealed: Option<i64>,
     veil: Veil,
+    code: Coloured,
 }
 
 impl Default for Library {
@@ -83,6 +86,7 @@ impl Default for Library {
             password: String::new(),
             revealed: None,
             veil: Veil::default(),
+            code: Coloured::default(),
         }
     }
 }
@@ -800,6 +804,7 @@ impl Library {
             .flatten()
             .map(String::from);
         let revealed = self.revealed == Some(c.id);
+        let colours = s.cfg().appearance.code_colours;
         ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
             // What is being shown, and where it lives.
             ui.horizontal(|ui| {
@@ -855,10 +860,21 @@ impl Library {
                     ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
                         egui::ScrollArea::vertical().id_salt(("edit", c.id)).auto_shrink([false, false]).show(ui, |ui| {
                             if let Some(m) = masked.as_ref().filter(|_| !revealed) {
-                                ui.label(RichText::new(m).font(t::body(p, 0.0)).color(p.text));
+                                match self.code.job(p, colours, &c.text, m, inner.width()) {
+                                    Some(job) => ui.label(job),
+                                    None => ui.label(RichText::new(m).font(t::body(p, 0.0)).color(p.text)),
+                                };
                                 return;
                             }
                             let Some(e) = &mut self.edit else { return };
+                            let code = &mut self.code;
+                            let mut lay = |ui: &Ui, buf: &dyn egui::TextBuffer, width: f32| {
+                                let t = buf.as_str();
+                                let job = code.job(p, colours, t, t, width).unwrap_or_else(|| {
+                                    LayoutJob::simple(t.into(), t::body(p, 0.0), p.text, width)
+                                });
+                                ui.fonts_mut(|f| f.layout_job(job))
+                            };
                             let resp = ui.add_sized(
                                 vec2(inner.width(), inner.height()),
                                 egui::TextEdit::multiline(&mut e.2)
@@ -868,6 +884,7 @@ impl Library {
                                     .margin(egui::Margin::ZERO)
                                     .font(t::body(p, 0.0))
                                     .text_color(p.text)
+                                    .layouter(&mut lay)
                                     .desired_width(inner.width()),
                             );
                             if resp.changed() {
