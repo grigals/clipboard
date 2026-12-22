@@ -30,7 +30,9 @@ Open an issue with your Windows version, the Clipboard version (Settings › Abo
 | `app/src/engine/listing.rs`, `categories.rs` | Search, filters and the order of the categories |
 | `app/src/engine/config.rs`, `settings_file.rs` | Settings |
 | `app/src/engine/clipboard.rs`, `update.rs` | The Windows clipboard, updates |
-| `app/src/win.rs` | Windows: shortcuts, tray, pasting, glass |
+| `app/src/win.rs` | Windows: tray, windows, pasting, glass |
+| `app/src/win/keys.rs` | Global shortcuts and the keyboard hook |
+| `app/src/snip.rs` | The screen snip |
 | `app/src/ui/` | The screens |
 | `app/src/ui.rs` | Colours, icons and shared controls |
 | `app/src/install.rs` | Installing and removing |

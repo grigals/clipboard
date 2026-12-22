@@ -1,4 +1,4 @@
-//! The configurator.
+//! The settings window: its pages, search and shortcut recorder.
 
 use crate::engine::categories as cat;
 use crate::engine::config::{

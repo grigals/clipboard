@@ -49,7 +49,7 @@ pub struct Shortcuts {
     pub paste_plain: String,
     /// Opens the library window.
     pub library: String,
-    /// Starts the Windows screen snip.
+    /// Starts the screen snip.
     pub screenshot: String,
     /// Opens the popup on its emoji list, in place of Windows' own emoji panel.
     pub emoji: String,
