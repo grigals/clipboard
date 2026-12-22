@@ -8,7 +8,8 @@ use crate::engine::clipboard;
 use crate::engine::config::{Config, Glass, Place};
 use crate::engine::shared::{Goto, Shared};
 use keys::{
-    EMOJI_KEY, LIBRARY_KEY, OPEN_KEYS, PASTE_PLAIN_KEY, SNIP_KEY, pause_keys, register_keys,
+    EMOJI_KEY, LIBRARY_KEY, OPEN_KEYS, PASTE_PLAIN_KEY, QUICK_KEYS, SNIP_KEY, pause_keys,
+    register_keys,
 };
 use std::ptr::{null, null_mut};
 use std::sync::atomic::Ordering::SeqCst;
@@ -203,6 +204,7 @@ unsafe extern "system" fn background_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 LIBRARY_KEY => show_main(s, Goto::Library),
                 SNIP_KEY => snip(),
                 EMOJI_KEY => toggle_emoji(s),
+                id if QUICK_KEYS.contains(&id) => quick_paste(s, (id - QUICK_KEYS.start) as usize),
                 _ => {}
             },
             WM_REKEY | WM_TIMER => register_keys(hwnd, s),
@@ -837,6 +839,9 @@ fn paste_into(target: isize) {
     }
 }
 
+/// How long the keys of a shortcut need to come up before others are pressed.
+const KEYS_UP: Duration = Duration::from_millis(80);
+
 /// Puts clips on the clipboard (several are joined, one per line) and, if asked, pastes them.
 pub fn use_clips(s: &Arc<Shared>, ids: &[i64], plain: bool, paste: bool) {
     if s.demo || ids.is_empty() {
@@ -911,6 +916,33 @@ fn deliver(
     });
 }
 
+/// Pastes the clip in a quick slot into the window in use, without the popup.
+fn quick_paste(s: &Arc<Shared>, slot: usize) {
+    let Some(id) = s
+        .clips()
+        .iter()
+        .find(|c| c.slot == Some(slot))
+        .map(|c| c.id)
+    else {
+        return;
+    };
+    let s = s.clone();
+    std::thread::spawn(move || {
+        let Some(content) = s.store.lock().content(id).ok().flatten() else {
+            return;
+        };
+        let plain = s.cfg().popup.plain_by_default;
+        if !clipboard::write(h(s.hidden_hwnd.load(SeqCst)), &content, plain) {
+            s.toast("Another program is using the clipboard. Try again.");
+            return;
+        }
+        s.with_store(|st| st.count_use(id));
+        // Give the shortcut's keys a moment to come up.
+        std::thread::sleep(KEYS_UP);
+        paste_into(0);
+    });
+}
+
 fn paste_plain(s: Arc<Shared>) {
     std::thread::spawn(move || {
         let owner = h(s.hidden_hwnd.load(SeqCst));
@@ -921,7 +953,7 @@ fn paste_plain(s: Arc<Shared>) {
             };
             if clipboard::write(owner, &c, true) {
                 // Give the shortcut's keys a moment to come up.
-                std::thread::sleep(Duration::from_millis(80));
+                std::thread::sleep(KEYS_UP);
                 paste_into(0);
             }
         }

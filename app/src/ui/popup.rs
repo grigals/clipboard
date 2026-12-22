@@ -1,7 +1,7 @@
 //! The paste popup.
 
 use crate::engine::categories as cat;
-use crate::engine::config::Config;
+use crate::engine::config::{Config, Shortcuts};
 use crate::engine::emoji as em;
 use crate::engine::listing::{Filter, Listing};
 use crate::engine::secrets;
@@ -58,6 +58,8 @@ enum Act {
     },
     /// Copy the words in a picture.
     CopyWords(i64),
+    /// Put in a quick slot, or take out of one.
+    Quick(i64, Option<usize>),
     Pin(i64, bool),
     Delete(i64),
     Edit(i64),
@@ -554,7 +556,9 @@ impl Popup {
             plain: ui.input(|i| i.modifiers.shift),
             paste: true,
         });
-        resp.context_menu(|ui| act = clip_menu(ui, &c, folders).or(act.take()));
+        resp.context_menu(|ui| {
+            act = clip_menu(ui, &c, folders, &s.cfg().shortcuts).or(act.take());
+        });
         Some((resp, act))
     }
 
@@ -742,7 +746,7 @@ fn offset_showing(sel: usize, row: f32, now: f32, view: f32) -> f32 {
 }
 
 /// The right-click menu of a clip.
-fn clip_menu(ui: &mut Ui, c: &Clip, folders: &[Folder]) -> Option<Act> {
+fn clip_menu(ui: &mut Ui, c: &Clip, folders: &[Folder], keys: &Shortcuts) -> Option<Act> {
     let mut act = None;
     let paste = |plain, paste| {
         Some(Act::Use {
@@ -781,6 +785,9 @@ fn clip_menu(ui: &mut Ui, c: &Clip, folders: &[Folder]) -> Option<Act> {
             ui.label("No folders yet");
         }
     });
+    if let Some(slot) = t::quick_menu(ui, c, keys) {
+        act = Some(Act::Quick(c.id, slot));
+    }
     if ui.button("Edit").clicked() {
         act = Some(Act::Edit(c.id));
     }
@@ -812,6 +819,9 @@ fn perform(s: &Arc<Shared>, act: Act, pinned: bool) {
         }
         Act::Delete(id) => {
             s.with_store(|st| st.delete(id));
+        }
+        Act::Quick(id, slot) => {
+            s.with_store(|st| st.set_slot(id, slot));
         }
         Act::Move(id, folder) => {
             s.with_store(|st| st.set_folder(id, folder));

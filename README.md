@@ -41,6 +41,7 @@ A fast, modern clipboard manager for Windows, written in Rust.
 - **Keeps what matters** – pin clips or sort them into coloured folders.
 - **Shows only what you use** – hide categories such as Colours or Files and put the rest, folders included, in your own order.
 - **Finds text in pictures** – the words in a copied picture are read on your PC, with Windows' own text recognition, so a search finds the picture. **Copy text** in the library copies them.
+- **Quick paste** – right-click a clip and choose **Quick paste** to give it keys of its own, such as `Ctrl+Alt+1`, that paste it into any window without opening Clipboard.
 - **Snips the screen** – drag over any part of the screen, with a magnifier for exact pixels, and the picture becomes a clip.
 - **Works on text** – change case, sort lines, tidy spaces, format JSON, or join several clips.
 - **Looks at home on Windows** – light and dark, your accent colour, and optional Acrylic or Mica glass.
