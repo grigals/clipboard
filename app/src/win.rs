@@ -8,7 +8,8 @@ use crate::engine::clipboard;
 use crate::engine::config::{Config, Glass, Place};
 use crate::engine::shared::{Goto, Shared};
 use keys::{
-    EMOJI_KEY, LIBRARY_KEY, OPEN_KEYS, PASTE_PLAIN_KEY, SNIP_KEY, pause_keys, register_keys,
+    EMOJI_KEY, LIBRARY_KEY, OPEN_KEYS, PASTE_PLAIN_KEY, QUICK_KEYS, SNIP_KEY, pause_keys,
+    register_keys,
 };
 use std::ptr::{null, null_mut};
 use std::sync::atomic::Ordering::SeqCst;
@@ -52,6 +53,16 @@ pub fn safe_loading() {
     let none = w("");
     // SAFETY: an empty, NUL-ended string that outlives the call.
     unsafe { SetDllDirectoryW(none.as_ptr()) };
+}
+
+/// Keeps COM running until the program ends. Without this it stops when the last thread that
+/// started it does, and takes Windows' libraries away from under a thread still using them.
+pub fn keep_com() {
+    static KEPT: OnceLock<bool> = OnceLock::new();
+    KEPT.get_or_init(|| {
+        // SAFETY: no pointers are passed; the use it counts is never given back.
+        unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() }.is_ok()
+    });
 }
 
 pub fn w(s: &str) -> Vec<u16> {
@@ -193,6 +204,7 @@ unsafe extern "system" fn background_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 LIBRARY_KEY => show_main(s, Goto::Library),
                 SNIP_KEY => snip(),
                 EMOJI_KEY => toggle_emoji(s),
+                id if QUICK_KEYS.contains(&id) => quick_paste(s, (id - QUICK_KEYS.start) as usize),
                 _ => {}
             },
             WM_REKEY | WM_TIMER => register_keys(hwnd, s),
@@ -229,11 +241,51 @@ unsafe extern "system" fn background_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
     }
 }
 
+/// Reads new pictures one after another on a thread of its own, so saving never waits.
+fn picture_reader(s: Arc<Shared>) -> mpsc::Sender<i64> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        for id in rx {
+            // A picture that can't be read stays findable by its title and program.
+            let _ = picture_text(&s, id);
+        }
+    });
+    tx
+}
+
+/// The words in a picture clip, read and saved the first time they are asked for.
+fn picture_text(s: &Shared, id: i64) -> Result<String, crate::ocr::OcrError> {
+    let kept = s.store.lock().content(id).ok().flatten();
+    let c = kept.unwrap_or_default();
+    if !c.text.is_empty() {
+        return Ok(c.text);
+    }
+    let text = crate::ocr::read(&c.png.unwrap_or_default())?;
+    if !text.is_empty() {
+        s.with_store(|st| st.set_picture_text(id, &text));
+    }
+    Ok(text)
+}
+
+/// Puts the words in a picture on the clipboard.
+pub fn copy_picture_text(s: &Arc<Shared>, id: i64) {
+    if s.demo {
+        return;
+    }
+    let s = s.clone();
+    std::thread::spawn(move || match picture_text(&s, id) {
+        Ok(t) if t.is_empty() => s.toast("No text found in this picture"),
+        Ok(t) => use_text(&s, t, false),
+        Err(e) => s.toast(e.to_string()),
+    });
+}
+
 /// Starts listening: clipboard, shortcuts and tray icon.
 pub fn start(s: Arc<Shared>) {
     let _ = SHARED.set(s.clone());
     let (tx, rx) = mpsc::channel::<(clipboard::Raw, String)>();
     let _ = CAPTURES.set(parking_lot::Mutex::new(tx));
+    let to_read = picture_reader(s.clone());
     let saver = s.clone();
     std::thread::spawn(move || {
         for (raw, app) in rx {
@@ -249,11 +301,15 @@ pub fn start(s: Arc<Shared>) {
                 }
             }
             let hist = saver.cfg().history.clone();
-            saver.with_store(|st| {
+            let id = saver.with_store(|st| {
                 let id = st.add(&c, &app)?;
                 st.trim(hist.max_items, hist.keep_days)?;
                 Ok(id)
             });
+            // While locked the clip has no number yet.
+            if let Some(id) = id.filter(|&id| id != 0 && c.png.is_some() && hist.read_images) {
+                let _ = to_read.send(id);
+            }
         }
     });
     // SAFETY: the class name and structures outlive the calls that use them, and the window stays on this thread.
@@ -783,6 +839,9 @@ fn paste_into(target: isize) {
     }
 }
 
+/// How long the keys of a shortcut need to come up before others are pressed.
+const KEYS_UP: Duration = Duration::from_millis(80);
+
 /// Puts clips on the clipboard (several are joined, one per line) and, if asked, pastes them.
 pub fn use_clips(s: &Arc<Shared>, ids: &[i64], plain: bool, paste: bool) {
     if s.demo || ids.is_empty() {
@@ -857,6 +916,33 @@ fn deliver(
     });
 }
 
+/// Pastes the clip in a quick slot into the window in use, without the popup.
+fn quick_paste(s: &Arc<Shared>, slot: usize) {
+    let Some(id) = s
+        .clips()
+        .iter()
+        .find(|c| c.slot == Some(slot))
+        .map(|c| c.id)
+    else {
+        return;
+    };
+    let s = s.clone();
+    std::thread::spawn(move || {
+        let Some(content) = s.store.lock().content(id).ok().flatten() else {
+            return;
+        };
+        let plain = s.cfg().popup.plain_by_default;
+        if !clipboard::write(h(s.hidden_hwnd.load(SeqCst)), &content, plain) {
+            s.toast("Another program is using the clipboard. Try again.");
+            return;
+        }
+        s.with_store(|st| st.count_use(id));
+        // Give the shortcut's keys a moment to come up.
+        std::thread::sleep(KEYS_UP);
+        paste_into(0);
+    });
+}
+
 fn paste_plain(s: Arc<Shared>) {
     std::thread::spawn(move || {
         let owner = h(s.hidden_hwnd.load(SeqCst));
@@ -867,7 +953,7 @@ fn paste_plain(s: Arc<Shared>) {
             };
             if clipboard::write(owner, &c, true) {
                 // Give the shortcut's keys a moment to come up.
-                std::thread::sleep(Duration::from_millis(80));
+                std::thread::sleep(KEYS_UP);
                 paste_into(0);
             }
         }

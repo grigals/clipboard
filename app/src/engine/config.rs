@@ -53,6 +53,8 @@ pub struct Shortcuts {
     pub screenshot: String,
     /// Opens the popup on its emoji list, in place of Windows' own emoji panel.
     pub emoji: String,
+    /// Keys that paste the clip in each quick slot; Windows only gets those of filled slots.
+    pub quick: Vec<String>,
 }
 impl Default for Shortcuts {
     fn default() -> Self {
@@ -62,9 +64,13 @@ impl Default for Shortcuts {
             library: String::new(),
             screenshot: String::new(),
             emoji: "Win+.".into(),
+            quick: (1..=QUICK_SLOTS).map(|n| format!("Ctrl+Alt+{n}")).collect(),
         }
     }
 }
+
+/// How many clips can have a shortcut of their own.
+pub const QUICK_SLOTS: usize = 9;
 
 /// How many shortcuts can open the popup.
 pub const MAX_OPEN_KEYS: usize = 8;
@@ -77,9 +83,11 @@ pub enum Action {
     Library,
     Screenshot,
     Emoji,
+    /// Pastes the clip kept in a quick slot.
+    Quick,
 }
 
-/// One shortcut's place: its action, and for `Open` which of its shortcuts.
+/// One shortcut's place: its action, and for `Open` and `Quick` which of its shortcuts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Slot {
     pub action: Action,
@@ -90,11 +98,21 @@ impl Slot {
     pub const fn of(action: Action) -> Slot {
         Slot { action, n: 0 }
     }
+
+    /// The shortcut of quick slot `n`, counted from 0.
+    pub const fn quick(n: usize) -> Slot {
+        Slot {
+            action: Action::Quick,
+            n,
+        }
+    }
 }
 
 impl Shortcuts {
     /// Every shortcut that is set, with its place, in the order Settings shows them.
     pub fn all(&self) -> Vec<(Slot, &str)> {
+        let quick = self.quick.iter().take(QUICK_SLOTS).enumerate();
+        let quick = quick.map(|(n, k)| (Slot::quick(n), k.as_str()));
         let open = self.popup.iter().enumerate().map(|(n, k)| {
             let slot = Slot {
                 action: Action::Open,
@@ -110,6 +128,7 @@ impl Shortcuts {
         ]
         .map(|(a, k)| (Slot::of(a), k.as_str()));
         open.chain(single)
+            .chain(quick)
             .filter(|(_, k)| !k.trim().is_empty())
             .collect()
     }
@@ -122,6 +141,7 @@ impl Shortcuts {
             Action::Library => Some(&self.library),
             Action::Screenshot => Some(&self.screenshot),
             Action::Emoji => Some(&self.emoji),
+            Action::Quick => self.quick.get(slot.n),
         };
         k.map_or("", String::as_str)
     }
@@ -136,6 +156,14 @@ impl Shortcuts {
                     (true, false) => list[slot.n] = keys,
                     (false, false) if list.len() < MAX_OPEN_KEYS => list.push(keys),
                     (false, _) => {}
+                }
+                return;
+            }
+            Action::Quick => {
+                if slot.n < QUICK_SLOTS {
+                    let len = self.quick.len().max(slot.n + 1);
+                    self.quick.resize(len, String::new());
+                    self.quick[slot.n] = keys;
                 }
                 return;
             }
@@ -249,6 +277,16 @@ pub enum Glass {
     Off,
 }
 
+/// The colours JSON, XML and code are shown in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CodeColours {
+    Soft,
+    Bright,
+    Warm,
+    Off,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Appearance {
@@ -257,6 +295,7 @@ pub struct Appearance {
     /// 0 = clearest glass, 100 = solid.
     pub tint: u32,
     pub accent: String,
+    pub code_colours: CodeColours,
     /// Everything in the window (text and spacing), in percent.
     pub size: u32,
     /// Old files kept a text size in points. It is read once, turned into `size`, and
@@ -271,6 +310,7 @@ impl Default for Appearance {
             glass: Glass::Acrylic,
             tint: 42,
             accent: "#5B8CFF".into(),
+            code_colours: CodeColours::Soft,
             size: 100,
             font_size: 0.0,
         }
@@ -285,6 +325,8 @@ pub struct History {
     pub keep_days: u32,
     pub text: bool,
     pub images: bool,
+    /// Read the words in new pictures, so a search finds them.
+    pub read_images: bool,
     pub files: bool,
     pub max_image_mb: u32,
 }
@@ -295,6 +337,7 @@ impl Default for History {
             keep_days: 0,
             text: true,
             images: true,
+            read_images: true,
             files: true,
             max_image_mb: 16,
         }
@@ -309,6 +352,8 @@ pub struct Privacy {
     pub honour_private: bool,
     pub excluded_apps: Vec<String>,
     pub clear_on_exit: bool,
+    /// Passwords, card numbers and API keys show as dots until revealed.
+    pub hide_secrets: bool,
 }
 /// When an encrypted history locks again. Whether it is encrypted, and how, is kept with the
 /// clips themselves, not here.
@@ -345,6 +390,7 @@ impl Default for Privacy {
             .map(String::from)
             .to_vec(),
             clear_on_exit: false,
+            hide_secrets: true,
         }
     }
 }
@@ -554,5 +600,26 @@ mod tests {
         let c = read(r#"{"appearance":{"font_size":16.0}}"#);
         let json = serde_json::to_string(&c).expect("settings serialise");
         assert!(!json.contains("font_size"), "{json}");
+    }
+
+    #[test]
+    fn quick_slot_keys_change_one_by_one_and_short_lists_still_load() {
+        let mut c = Shortcuts::default();
+        assert_eq!(c.get(Slot::quick(8)), "Ctrl+Alt+9");
+        c.set(Slot::quick(1), String::new());
+        assert_eq!(
+            (c.get(Slot::quick(1)), c.get(Slot::quick(2))),
+            ("", "Ctrl+Alt+3")
+        );
+        assert_eq!(
+            c.used_by("ctrl+alt+3", Slot::quick(0)),
+            Some(Slot::quick(2))
+        );
+        let mut c: Shortcuts = serde_json::from_str(r#"{"quick": ["Ctrl+Alt+Q"]}"#).unwrap();
+        c.set(Slot::quick(2), "Ctrl+Alt+W".into());
+        c.set(Slot::quick(QUICK_SLOTS), "Ctrl+Alt+E".into());
+        assert_eq!(c.quick, ["Ctrl+Alt+Q", "", "Ctrl+Alt+W"]);
+        let old: Shortcuts = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.quick.len(), QUICK_SLOTS);
     }
 }

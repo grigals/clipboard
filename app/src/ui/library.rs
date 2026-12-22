@@ -2,20 +2,45 @@
 
 use crate::engine::categories as cat;
 use crate::engine::listing::{Filter, Listing};
+use crate::engine::secrets;
 use crate::engine::shared::{Goto, Shared, TOAST_SECONDS};
 use crate::engine::store::{Clip, Folder, Kind, parse_color};
 use crate::engine::textops::{OPS, percent};
 use crate::engine::update::UpdateState;
+use crate::ui::code::Coloured;
 use crate::ui::settings::{Page, Settings};
 use crate::ui::{self as t, ButtonLook, COLORS, Pal, Pictures, ic};
 use crate::win;
+use egui::text::LayoutJob;
 use egui::{
     Align, Align2, Color32, ColorImage, Id, Key, Layout, Modifiers, Rect, RichText, Sense, Stroke,
     StrokeKind, TextureFilter, TextureHandle, TextureOptions, Ui, UiBuilder, pos2, vec2,
 };
 use image::{RgbaImage, imageops};
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::sync::Arc;
+
+/// The words of the open clip with its secrets hidden, worked out once for each text.
+#[derive(Default)]
+struct Veil {
+    text: String,
+    masked: Option<String>,
+}
+
+impl Veil {
+    /// `None` when there is nothing to hide.
+    fn over(&mut self, text: &str) -> Option<&str> {
+        if self.text != text {
+            self.text = text.into();
+            self.masked = match secrets::mask(text) {
+                Cow::Owned(m) => Some(m),
+                Cow::Borrowed(_) => None,
+            };
+        }
+        self.masked.as_deref()
+    }
+}
 
 #[derive(Clone)]
 enum Ask {
@@ -38,6 +63,10 @@ pub struct Library {
     undo: Option<(i64, String)>,
     to: Option<i64>,
     password: String,
+    /// The clip whose passwords and keys are shown.
+    revealed: Option<i64>,
+    veil: Veil,
+    code: Coloured,
 }
 
 impl Default for Library {
@@ -55,6 +84,9 @@ impl Default for Library {
             undo: None,
             to: None,
             password: String::new(),
+            revealed: None,
+            veil: Veil::default(),
+            code: Coloured::default(),
         }
     }
 }
@@ -571,6 +603,7 @@ impl Library {
         let folders = s.folders();
         let ctx = ui.ctx().clone();
         let compact = s.cfg().library.compact;
+        let hide = s.cfg().privacy.hide_secrets;
         let h = if compact { 36.0 } else { 58.0 };
         ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
@@ -620,10 +653,10 @@ impl Library {
                         &c,
                         wide,
                         tex,
-                        crate::ui::popup::RowLook { compact, sel },
+                        crate::ui::popup::RowLook { compact, sel, hide },
                         &folders,
                     );
-                    let head = c.headline();
+                    let head = c.headline(hide);
                     resp.widget_info(move || {
                         egui::WidgetInfo::selected(
                             egui::Role::ListBoxOption,
@@ -675,12 +708,18 @@ impl Library {
         if c.rich && ui.button("Copy as plain text").clicked() {
             win::use_clips(s, &[c.id], true, false);
         }
+        if c.kind == Kind::Image && ui.button("Copy text in picture").clicked() {
+            win::copy_picture_text(s, c.id);
+        }
         if ui.button(if c.pinned { "Unpin" } else { "Pin" }).clicked() {
             s.with_store(|st| st.set_pinned(c.id, !c.pinned));
         }
         ui.menu_button("Move to folder", |ui| {
             folder_choices(ui, s, &[c.id], folders)
         });
+        if let Some(slot) = t::quick_menu(ui, c, &s.cfg().shortcuts) {
+            s.with_store(|st| st.set_slot(c.id, slot));
+        }
         ui.separator();
         if ui.button("Delete").clicked() {
             self.ask = Some(Ask::DeleteClips(vec![c.id]));
@@ -756,6 +795,16 @@ impl Library {
             self.edit = Some((c.id, c.title.clone(), c.text.clone()));
         }
         let folders = s.folders();
+        if self.revealed.is_some_and(|id| id != c.id) {
+            self.revealed = None;
+        }
+        let can_hide = s.cfg().privacy.hide_secrets && matches!(c.kind, Kind::Text | Kind::Link);
+        let masked = can_hide
+            .then(|| self.veil.over(&c.text))
+            .flatten()
+            .map(String::from);
+        let revealed = self.revealed == Some(c.id);
+        let colours = s.cfg().appearance.code_colours;
         ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
             // What is being shown, and where it lives.
             ui.horizontal(|ui| {
@@ -810,7 +859,22 @@ impl Library {
                     }
                     ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
                         egui::ScrollArea::vertical().id_salt(("edit", c.id)).auto_shrink([false, false]).show(ui, |ui| {
+                            if let Some(m) = masked.as_ref().filter(|_| !revealed) {
+                                match self.code.job(p, colours, &c.text, m, inner.width()) {
+                                    Some(job) => ui.label(job),
+                                    None => ui.label(RichText::new(m).font(t::body(p, 0.0)).color(p.text)),
+                                };
+                                return;
+                            }
                             let Some(e) = &mut self.edit else { return };
+                            let code = &mut self.code;
+                            let mut lay = |ui: &Ui, buf: &dyn egui::TextBuffer, width: f32| {
+                                let t = buf.as_str();
+                                let job = code.job(p, colours, t, t, width).unwrap_or_else(|| {
+                                    LayoutJob::simple(t.into(), t::body(p, 0.0), p.text, width)
+                                });
+                                ui.fonts_mut(|f| f.layout_job(job))
+                            };
                             let resp = ui.add_sized(
                                 vec2(inner.width(), inner.height()),
                                 egui::TextEdit::multiline(&mut e.2)
@@ -820,10 +884,13 @@ impl Library {
                                     .margin(egui::Margin::ZERO)
                                     .font(t::body(p, 0.0))
                                     .text_color(p.text)
+                                    .layouter(&mut lay)
                                     .desired_width(inner.width()),
                             );
                             if resp.changed() {
                                 let text = e.2.clone();
+                                // What is being typed doesn't turn into dots.
+                                self.revealed = Some(c.id);
                                 s.with_store(|st| st.set_text(c.id, &text));
                             }
                         });
@@ -834,6 +901,12 @@ impl Library {
             ui.scope_builder(UiBuilder::new().max_rect(bar).layout(Layout::left_to_right(Align::Center)), |ui| {
                 if t::button(ui, Some(ic::COPY), "Copy", ButtonLook::Primary).clicked() {
                     win::use_clips(s, &[c.id], false, false);
+                }
+                if masked.is_some() {
+                    let (icon, name) = if revealed { (ic::HIDE, "Hide") } else { (ic::SHOW, "Show") };
+                    if t::button(ui, Some(icon), name, ButtonLook::Secondary).clicked() {
+                        self.revealed = (!revealed).then_some(c.id);
+                    }
                 }
                 match c.kind {
                     Kind::Text | Kind::Link | Kind::Color => {
@@ -854,6 +927,9 @@ impl Library {
                     Kind::Image => {
                         if t::button(ui, Some(ic::DOWNLOAD), "Save picture", ButtonLook::Secondary).clicked() {
                             save_picture(s.clone(), c.id);
+                        }
+                        if t::button(ui, Some(ic::DOC), "Copy text", ButtonLook::Secondary).on_hover_text("Copies the words in this picture").clicked() {
+                            win::copy_picture_text(s, c.id);
                         }
                     }
                     Kind::Files => {
@@ -983,7 +1059,7 @@ impl Library {
                     ),
                     Ask::Clear => (
                         "Clear the history?".into(),
-                        "Pinned clips and clips in folders stay. This can't be undone.".into(),
+                        "Pinned clips, clips in folders and quick paste clips stay. This can't be undone.".into(),
                         "Clear",
                         ButtonLook::Danger,
                     ),

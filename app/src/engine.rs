@@ -6,11 +6,13 @@ pub mod config;
 pub mod emoji;
 pub mod languages;
 pub mod listing;
+pub mod secrets;
 pub mod settings_file;
 pub mod shared;
 #[macro_use]
 pub mod sql;
 pub mod store;
+pub mod syntax;
 pub mod textops;
 pub mod update;
 pub mod vault;

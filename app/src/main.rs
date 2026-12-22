@@ -9,6 +9,7 @@ mod emoji_art;
 mod engine;
 #[cfg(feature = "installer")]
 mod install;
+mod ocr;
 mod snip;
 mod ui;
 mod win;

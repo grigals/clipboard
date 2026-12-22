@@ -1,5 +1,6 @@
 //! Clips and folders, kept in a SQLite file.
 
+use crate::engine::secrets;
 use crate::engine::sql::{Db, Error, Result as R, Row, Val};
 use crate::engine::vault::{self, ClipKey, Cost, Method, PasswordLock, VaultError};
 use serde::{Deserialize, Serialize};
@@ -61,11 +62,16 @@ pub struct Clip {
     pub h: u32,
     pub size: i64,
     pub rich: bool,
+    /// Its quick slot, counted from 0.
+    pub slot: Option<usize>,
 }
 
+/// More than fits on a line in any window.
+const HEADLINE_CHARS: usize = 400;
+
 impl Clip {
-    /// One line that stands for the clip in a list.
-    pub fn headline(&self) -> String {
+    /// One line that stands for the clip in a list, its secrets hidden when `hide` is on.
+    pub fn headline(&self, hide: bool) -> String {
         if !self.title.is_empty() {
             return self.title.clone();
         }
@@ -84,7 +90,7 @@ impl Clip {
                 }
             }
             _ => {
-                let s: String = self.text.chars().take(400).collect();
+                let s = secrets::start(&self.text, HEADLINE_CHARS, hide);
                 s.split_whitespace().collect::<Vec<_>>().join(" ")
             }
         }
@@ -270,6 +276,8 @@ impl Store {
                pinned INTEGER NOT NULL DEFAULT 0, folder INTEGER, hash TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0);
              CREATE INDEX IF NOT EXISTS clips_hash ON clips(hash);
              CREATE INDEX IF NOT EXISTS clips_used ON clips(used);
+             CREATE TABLE IF NOT EXISTS slots(n INTEGER PRIMARY KEY, clip INTEGER NOT NULL UNIQUE);
+             CREATE TRIGGER IF NOT EXISTS slots_follow AFTER DELETE ON clips BEGIN DELETE FROM slots WHERE clip=OLD.id; END;
              CREATE TABLE IF NOT EXISTS vault(id INTEGER PRIMARY KEY CHECK(id=1), method INTEGER NOT NULL,
                windows BLOB, salt BLOB, mem INTEGER, passes INTEGER, sealed BLOB);",
         )?;
@@ -638,7 +646,7 @@ impl Store {
     pub fn list(&self) -> R<Vec<Clip>> {
         self.check_open()?;
         self.db.rows(
-            "SELECT id,kind,title,text,app,created,used,uses,pinned,folder,w,h,size,(html IS NOT NULL OR rtf IS NOT NULL) FROM clips ORDER BY used DESC, id DESC",
+            "SELECT id,kind,title,text,app,created,used,uses,pinned,folder,w,h,size,(html IS NOT NULL OR rtf IS NOT NULL),(SELECT n FROM slots WHERE clip=clips.id) FROM clips ORDER BY used DESC, id DESC",
             &[],
             |r| Clip {
                 id: r.int(0),
@@ -655,6 +663,7 @@ impl Store {
                 h: r.int(11) as u32,
                 size: r.int(12),
                 rich: r.int(13) != 0,
+                slot: r.opt_int(14).and_then(|n| usize::try_from(n).ok()),
             },
         )
     }
@@ -738,10 +747,35 @@ impl Store {
             .map(|_| ())
     }
 
+    /// Keeps the words found in a picture, so a search finds it. The picture stays as it is.
+    pub fn set_picture_text(&self, id: i64, t: &str) -> R<()> {
+        self.check_open()?;
+        self.db
+            .run(
+                "UPDATE clips SET text=?2 WHERE id=?1 AND kind=?3",
+                vals![id, &self.put_text(t), Kind::Image.num()],
+            )
+            .map(|_| ())
+    }
+
     pub fn set_folder(&self, id: i64, f: Option<i64>) -> R<()> {
         self.db
             .run("UPDATE clips SET folder=?2 WHERE id=?1", vals![id, f])
             .map(|_| ())
+    }
+
+    /// Puts a clip in a quick slot, in place of the one there, or takes it out of its slot.
+    pub fn set_slot(&self, id: i64, slot: Option<usize>) -> R<()> {
+        self.transaction(|st| {
+            st.db.run("DELETE FROM slots WHERE clip=?1", vals![id])?;
+            if let Some(n) = slot {
+                st.db.run(
+                    "INSERT OR REPLACE INTO slots(n,clip) VALUES(?1,?2)",
+                    vals![n as i64, id],
+                )?;
+            }
+            Ok(())
+        })
     }
 
     pub fn delete(&self, id: i64) -> R<()> {
@@ -750,22 +784,22 @@ impl Store {
             .map(|_| ())
     }
 
-    /// Deletes the history; pinned clips and clips in folders stay.
+    /// Deletes the history; pinned clips, clips in folders and quick slots stay.
     pub fn clear_history(&self) -> R<usize> {
         self.db
-            .run("DELETE FROM clips WHERE pinned=0 AND folder IS NULL", &[])
+            .run("DELETE FROM clips WHERE pinned=0 AND folder IS NULL AND id NOT IN (SELECT clip FROM slots)", &[])
     }
 
     pub fn trim(&self, max_items: u32, keep_days: u32) -> R<()> {
         if keep_days > 0 {
             let oldest = now_ms() - keep_days as i64 * 86_400_000;
             self.db.run(
-                "DELETE FROM clips WHERE pinned=0 AND folder IS NULL AND used<?1",
+                "DELETE FROM clips WHERE pinned=0 AND folder IS NULL AND id NOT IN (SELECT clip FROM slots) AND used<?1",
                 vals![oldest],
             )?;
         }
         self.db.run(
-            "DELETE FROM clips WHERE pinned=0 AND folder IS NULL AND id NOT IN (SELECT id FROM clips WHERE pinned=0 AND folder IS NULL ORDER BY used DESC LIMIT ?1)",
+            "DELETE FROM clips WHERE pinned=0 AND folder IS NULL AND id NOT IN (SELECT clip FROM slots) AND id NOT IN (SELECT id FROM clips WHERE pinned=0 AND folder IS NULL AND id NOT IN (SELECT clip FROM slots) ORDER BY used DESC LIMIT ?1)",
             vals![max_items],
         )?;
         Ok(())
@@ -897,6 +931,14 @@ impl Store {
         let _ = self.add_folder("Addresses", "#F2A65A");
         let items = [
             Sample {
+                text: "Test server\nuser: demo\npassword: not-a-real-one-42",
+                app: "Notepad",
+                ago: 6400,
+                pinned: false,
+                folder: None,
+                title: "",
+            },
+            Sample {
                 text: "cargo build --release && cargo test",
                 app: "Terminal",
                 ago: 5200,
@@ -919,6 +961,14 @@ impl Store {
                 pinned: true,
                 folder: work,
                 title: "Received, reply by Friday",
+            },
+            Sample {
+                text: "{\n  \"city\": \"Example Town\",\n  \"population\": 48200,\n  \"twinned\": true,\n  \"parks\": [\"North\", \"Riverside\"]\n}",
+                app: "Code",
+                ago: 2900,
+                pinned: false,
+                folder: None,
+                title: "",
             },
             Sample {
                 text: "#E8618C",
@@ -1076,6 +1126,33 @@ mod tests {
     }
 
     #[test]
+    fn the_words_in_a_picture_are_kept_with_it_and_leave_it_a_picture() {
+        let s = Store::memory().unwrap();
+        s.fill_sample();
+        let pic = |s: &Store| {
+            let l = s.list().unwrap();
+            l.into_iter().find(|c| c.kind == Kind::Image).unwrap()
+        };
+        let before = pic(&s);
+        s.set_picture_text(before.id, "Invoice 42").unwrap();
+        let after = pic(&s);
+        assert_eq!(after.text, "Invoice 42");
+        assert_eq!(after.headline(true), before.headline(true));
+        let c = s.content(before.id).unwrap().unwrap();
+        assert!(c.png.is_some());
+        // Copying the same picture again finds the clip it already has.
+        let again = Content {
+            png: c.png,
+            ..Default::default()
+        };
+        assert_eq!(s.add(&again, "x").unwrap(), before.id);
+        // Only pictures take such words.
+        let t = s.add(&text("one"), "x").unwrap();
+        s.set_picture_text(t, "two").unwrap();
+        assert_eq!(s.list().unwrap()[0].text, "one");
+    }
+
+    #[test]
     fn trimming_keeps_saved_clips() {
         let s = Store::memory().unwrap();
         let f = s.add_folder("F", "#fff").unwrap();
@@ -1097,6 +1174,33 @@ mod tests {
             s.list().unwrap().iter().find(|c| c.id == b).unwrap().folder,
             None
         );
+    }
+
+    #[test]
+    fn a_quick_slot_holds_one_clip_and_keeps_it_from_being_trimmed() {
+        let s = Store::memory().unwrap();
+        let a = s.add(&text("a"), "").unwrap();
+        let b = s.add(&text("b"), "").unwrap();
+        let slot = |id| {
+            let l = s.list().unwrap();
+            l.into_iter().find(|c| c.id == id).and_then(|c| c.slot)
+        };
+        s.set_slot(a, Some(0)).unwrap();
+        s.set_slot(a, Some(3)).unwrap();
+        assert_eq!((slot(a), slot(b)), (Some(3), None));
+        s.set_slot(b, Some(3)).unwrap();
+        assert_eq!((slot(a), slot(b)), (None, Some(3)));
+        s.trim(0, 0).unwrap();
+        assert_eq!(s.list().unwrap().len(), 1);
+        assert_eq!(s.clear_history().unwrap(), 0);
+        // SQLite hands the number of a deleted clip out again; its slot must not go with it.
+        s.delete(b).unwrap();
+        s.add(&text("c"), "").unwrap();
+        let c = s.add(&text("d"), "").unwrap();
+        assert_eq!((c, slot(c)), (b, None));
+        s.set_slot(c, Some(1)).unwrap();
+        s.set_slot(c, None).unwrap();
+        assert_eq!(slot(c), None);
     }
 
     #[test]

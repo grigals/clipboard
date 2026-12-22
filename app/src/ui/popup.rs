@@ -1,11 +1,13 @@
 //! The paste popup.
 
 use crate::engine::categories as cat;
-use crate::engine::config::Config;
+use crate::engine::config::{Config, Shortcuts};
 use crate::engine::emoji as em;
 use crate::engine::listing::{Filter, Listing};
+use crate::engine::secrets;
 use crate::engine::shared::{Goto, Shared};
 use crate::engine::store::{Clip, Folder, Kind, parse_color};
+use crate::ui::code::Coloured;
 use crate::ui::emoji::{Pick, Picker};
 use crate::ui::{self as t, Pal, Pictures, ic};
 use crate::win;
@@ -26,6 +28,9 @@ pub struct Popup {
     scroll: bool,
     emoji: Picker,
     password: String,
+    /// The clip whose passwords and keys are shown.
+    revealed: Option<i64>,
+    code: Coloured,
 }
 
 impl Default for Popup {
@@ -41,13 +46,23 @@ impl Default for Popup {
             scroll: false,
             emoji: Picker::default(),
             password: String::new(),
+            revealed: None,
+            code: Coloured::default(),
         }
     }
 }
 
 /// What a key, a click or a menu asked for; done once everything is drawn.
 enum Act {
-    Use { id: i64, plain: bool, paste: bool },
+    Use {
+        id: i64,
+        plain: bool,
+        paste: bool,
+    },
+    /// Copy the words in a picture.
+    CopyWords(i64),
+    /// Put in a quick slot, or take out of one.
+    Quick(i64, Option<usize>),
     Pin(i64, bool),
     Delete(i64),
     Edit(i64),
@@ -70,6 +85,9 @@ struct ListKeys {
     /// Ctrl and a number: that row, counted from 0.
     quick: Option<usize>,
 }
+
+/// The most of a clip that the preview shows.
+const PREVIEW_CHARS: usize = 6000;
 
 /// Rows that Page Up and Page Down move.
 const PAGE_ROWS: i64 = 7;
@@ -252,6 +270,7 @@ impl Popup {
         self.scroll = true;
         self.emoji.reset();
         self.password.clear();
+        self.revealed = None;
         ctx.memory_mut(|m| m.request_focus(search_id()));
         s.used_now();
     }
@@ -327,13 +346,17 @@ impl Popup {
             });
         }
         if !emoji && let Some(c) = selected {
-            let (pin, del, edit) = ctx.input_mut(|i| {
+            let (reveal, pin, del, edit) = ctx.input_mut(|i| {
                 (
+                    i.consume_key(Modifiers::CTRL, Key::R),
                     i.consume_key(Modifiers::CTRL, Key::P),
                     i.consume_key(Modifiers::CTRL, Key::Delete),
                     i.consume_key(Modifiers::CTRL, Key::E),
                 )
             });
+            if reveal {
+                self.revealed = (self.revealed != Some(c.id)).then_some(c.id);
+            }
             if pin {
                 act = Some(Act::Pin(c.id, !c.pinned));
             }
@@ -498,6 +521,7 @@ impl Popup {
         let p = &Pal::now();
         let c = self.list.get(i)?.clone();
         let sel = i == self.sel;
+        let hide = s.cfg().privacy.hide_secrets;
         let size = vec2(ui.available_width() - 8.0, row_height(compact));
         let (r, resp) = ui.allocate_exact_size(size, Sense::click());
         if sel {
@@ -516,7 +540,7 @@ impl Popup {
         } else {
             None
         };
-        clip_row(ui, &c, r, tex, RowLook { compact, sel }, folders);
+        clip_row(ui, &c, r, tex, RowLook { compact, sel, hide }, folders);
         if i < QUICK_KEYS.len() {
             ui.painter().text(
                 pos2(r.right() - 12.0, r.center().y),
@@ -526,7 +550,7 @@ impl Popup {
                 if sel { p.text } else { p.faint },
             );
         }
-        let head = c.headline();
+        let head = c.headline(hide);
         resp.widget_info(move || {
             egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, sel, head.clone())
         });
@@ -535,7 +559,9 @@ impl Popup {
             plain: ui.input(|i| i.modifiers.shift),
             paste: true,
         });
-        resp.context_menu(|ui| act = clip_menu(ui, &c, folders).or(act.take()));
+        resp.context_menu(|ui| {
+            act = clip_menu(ui, &c, folders, &s.cfg().shortcuts).or(act.take());
+        });
         Some((resp, act))
     }
 
@@ -580,6 +606,12 @@ impl Popup {
         );
         let inner = r.shrink(14.0);
         let body = Rect::from_min_max(inner.min, pos2(inner.right(), inner.bottom() - 46.0));
+        let hide = s.cfg().privacy.hide_secrets;
+        let shown = secrets::start(&c.text, PREVIEW_CHARS, false);
+        let masked = secrets::start(&c.text, PREVIEW_CHARS, hide);
+        let has_secret = matches!(c.kind, Kind::Text | Kind::Link) && shown != masked;
+        let revealed = self.revealed == Some(c.id);
+        let text = if revealed { &shown } else { &masked };
         match c.kind {
             Kind::Image => {
                 let ctx = ui.ctx().clone();
@@ -617,7 +649,6 @@ impl Popup {
                         .id_salt(("popup-preview", c.id))
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
-                            let text: String = c.text.chars().take(6000).collect();
                             if !c.title.is_empty() {
                                 ui.label(
                                     egui::RichText::new(&c.title)
@@ -625,8 +656,14 @@ impl Popup {
                                         .color(p.text),
                                 );
                             }
+                            let colours = s.cfg().appearance.code_colours;
+                            let width = ui.available_width();
+                            if let Some(job) = self.code.job(p, colours, &c.text, text, width) {
+                                ui.label(job);
+                                return;
+                            }
                             ui.label(
-                                egui::RichText::new(text)
+                                egui::RichText::new(text.as_ref())
                                     .font(t::body(p, -1.0))
                                     .color(p.dim),
                             );
@@ -635,6 +672,23 @@ impl Popup {
             }
         }
         let y = inner.bottom() - 34.0;
+        if has_secret {
+            let r = Rect::from_min_size(pos2(inner.right() - 32.0, y), vec2(32.0, 32.0));
+            let (icon, tip) = if revealed {
+                (ic::HIDE, "Hide the password or key (Ctrl+R)")
+            } else {
+                (ic::SHOW, "Show the password or key (Ctrl+R)")
+            };
+            let clicked = ui
+                .scope_builder(UiBuilder::new().max_rect(r), |ui| {
+                    t::icon_button(ui, icon, tip).clicked()
+                })
+                .inner;
+            if clicked {
+                self.revealed = (!revealed).then_some(c.id);
+            }
+        }
+        let words = inner.width() - if has_secret { 40.0 } else { 0.0 };
         ui.painter()
             .hline(inner.x_range(), y - 4.0, Stroke::new(1.0, p.line));
         t::one_line(
@@ -647,7 +701,7 @@ impl Popup {
             ),
             t::bold(p, -2.0),
             p.dim,
-            inner.width(),
+            words,
         );
         t::one_line(
             ui,
@@ -655,7 +709,7 @@ impl Popup {
             &t::about_clip(c),
             t::body(p, -2.0),
             p.faint,
-            inner.width(),
+            words,
         );
     }
 }
@@ -701,7 +755,7 @@ fn offset_showing(sel: usize, row: f32, now: f32, view: f32) -> f32 {
 }
 
 /// The right-click menu of a clip.
-fn clip_menu(ui: &mut Ui, c: &Clip, folders: &[Folder]) -> Option<Act> {
+fn clip_menu(ui: &mut Ui, c: &Clip, folders: &[Folder], keys: &Shortcuts) -> Option<Act> {
     let mut act = None;
     let paste = |plain, paste| {
         Some(Act::Use {
@@ -720,6 +774,9 @@ fn clip_menu(ui: &mut Ui, c: &Clip, folders: &[Folder]) -> Option<Act> {
     if ui.button("Copy only").clicked() {
         act = paste(false, false);
     }
+    if c.kind == Kind::Image && ui.button("Copy text in picture").clicked() {
+        act = Some(Act::CopyWords(c.id));
+    }
     ui.separator();
     if ui.button(if c.pinned { "Unpin" } else { "Pin" }).clicked() {
         act = Some(Act::Pin(c.id, !c.pinned));
@@ -737,6 +794,9 @@ fn clip_menu(ui: &mut Ui, c: &Clip, folders: &[Folder]) -> Option<Act> {
             ui.label("No folders yet");
         }
     });
+    if let Some(slot) = t::quick_menu(ui, c, keys) {
+        act = Some(Act::Quick(c.id, slot));
+    }
     if ui.button("Edit").clicked() {
         act = Some(Act::Edit(c.id));
     }
@@ -757,11 +817,20 @@ fn perform(s: &Arc<Shared>, act: Act, pinned: bool) {
             }
             win::use_clips(s, &[id], plain, paste);
         }
+        Act::CopyWords(id) => {
+            if !pinned {
+                win::hide_popup(s, true);
+            }
+            win::copy_picture_text(s, id);
+        }
         Act::Pin(id, on) => {
             s.with_store(|st| st.set_pinned(id, on));
         }
         Act::Delete(id) => {
             s.with_store(|st| st.delete(id));
+        }
+        Act::Quick(id, slot) => {
+            s.with_store(|st| st.set_slot(id, slot));
         }
         Act::Move(id, folder) => {
             s.with_store(|st| st.set_folder(id, folder));
@@ -807,6 +876,8 @@ fn moved(sel: usize, step: i64, n: usize) -> usize {
 pub struct RowLook {
     pub compact: bool,
     pub sel: bool,
+    /// Passwords and keys show as dots.
+    pub hide: bool,
 }
 
 pub fn clip_row(
@@ -818,7 +889,7 @@ pub fn clip_row(
     folders: &[Folder],
 ) {
     let p = &Pal::now();
-    let RowLook { compact, sel } = look;
+    let RowLook { compact, sel, hide } = look;
     let k = if compact { 26.0 } else { 38.0 };
     let sq = Rect::from_center_size(pos2(r.left() + 8.0 + k / 2.0, r.center().y), vec2(k, k));
     t::tile(ui, c, sq, tex);
@@ -845,13 +916,20 @@ pub fn clip_row(
         t::mix(p.text, p.dim, 0.25)
     };
     if compact {
-        t::one_line(ui, pos2(x, r.center().y), &c.headline(), font, ink, room);
+        t::one_line(
+            ui,
+            pos2(x, r.center().y),
+            &c.headline(hide),
+            font,
+            ink,
+            room,
+        );
         return;
     }
     t::one_line(
         ui,
         pos2(x, r.center().y - 9.0),
-        &c.headline(),
+        &c.headline(hide),
         font,
         ink,
         room,

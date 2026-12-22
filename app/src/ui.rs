@@ -4,6 +4,7 @@
 //! The kit is `card`, `row`, `rows_of`, `heading`, `toggle`, `segmented`, `field`,
 //! `button` and `progress`; the sliders are in settings.rs, as they write settings.
 
+pub mod code;
 pub mod emoji;
 pub mod library;
 pub mod popup;
@@ -12,7 +13,7 @@ pub mod settings;
 pub mod setup;
 pub mod traymenu;
 
-use crate::engine::config::{BASE_TEXT, Config, Glass, ThemeMode};
+use crate::engine::config::{BASE_TEXT, Config, Glass, QUICK_SLOTS, Shortcuts, Slot, ThemeMode};
 use crate::engine::listing::Filter;
 use crate::engine::shared::Shared;
 use crate::engine::store::{Clip, Kind, parse_color};
@@ -74,6 +75,8 @@ pub mod ic {
     pub const LIST: char = '\u{E8FD}';
     pub const DOC: char = '\u{E8E5}';
     pub const EMOJI: char = '\u{E76E}';
+    pub const SHOW: char = '\u{E7B3}';
+    pub const HIDE: char = '\u{ED1A}';
 }
 
 pub const COLORS: [(&str, &str); 8] = [
@@ -927,15 +930,32 @@ pub fn keycaps(ui: &mut Ui, keys: &str) {
     let p = &Pal::now();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
+        // Each key, with the sign that joins it to the one before.
+        let mut parts = vec![];
         for (n, combo) in keys.split(" / ").enumerate() {
-            if n > 0 {
-                key_joint(ui, p, "/");
-            }
             for (i, k) in combo.split('+').enumerate() {
-                if i > 0 {
-                    key_joint(ui, p, "+");
-                }
-                keycap(ui, k.trim());
+                let joint = match (n, i) {
+                    (0, 0) => None,
+                    (_, 0) => Some("/"),
+                    _ => Some("+"),
+                };
+                parts.push((joint, k.trim()));
+            }
+        }
+        // At the end of a settings row things are placed from the right, so the last key goes first.
+        let from_right = ui.layout().prefer_right_to_left();
+        if from_right {
+            parts.reverse();
+        }
+        for (joint, k) in parts {
+            if from_right {
+                keycap(ui, k);
+            }
+            if let Some(j) = joint {
+                key_joint(ui, p, j);
+            }
+            if !from_right {
+                keycap(ui, k);
             }
         }
     });
@@ -1768,6 +1788,30 @@ pub fn about_clip(c: &Clip) -> String {
     parts.join("  ·  ")
 }
 
+/// "Quick paste" in a clip's menu: the slots with their keys. Gives the slot chosen for
+/// the clip, or `Some(None)` to take it out of its slot.
+pub fn quick_menu(ui: &mut Ui, c: &Clip, keys: &Shortcuts) -> Option<Option<usize>> {
+    let mut to = None;
+    ui.menu_button("Quick paste", |ui| {
+        ui.set_min_width(170.0);
+        for n in 0..QUICK_SLOTS {
+            let k = keys.get(Slot::quick(n));
+            let name = match k {
+                "" => format!("{}  ·  no keys", n + 1),
+                k => format!("{}  ·  {k}", n + 1),
+            };
+            if ui.selectable_label(c.slot == Some(n), name).clicked() {
+                to = Some(Some(n));
+                ui.close();
+            }
+        }
+        if c.slot.is_some() && ui.button("Remove its shortcut").clicked() {
+            to = Some(None);
+        }
+    });
+    to
+}
+
 /// The coloured square in front of a clip: its picture, colour or kind.
 pub fn tile(ui: &Ui, c: &Clip, r: Rect, tex: Option<&egui::TextureHandle>) {
     let p = &Pal::now();
@@ -2163,6 +2207,38 @@ mod tests {
         assert!(lib.settings.is_some());
     }
 
+    /// The words drawn by `add`, from left to right.
+    fn words(add: impl Fn(&mut Ui)) -> Vec<String> {
+        let ctx = egui::Context::default();
+        fonts(&ctx);
+        Look::set(&Config::default(), true, true);
+        let mut out = ctx.run_ui(RawInput::default(), |ui| add(ui));
+        out.textures_delta.clear();
+        let mut found: Vec<(f32, String)> = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some((t.pos.x, t.galley.text().to_string())),
+                _ => None,
+            })
+            .collect();
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        found.into_iter().map(|f| f.1).collect()
+    }
+
+    #[test]
+    fn keys_read_from_left_to_right_at_either_end_of_a_row() {
+        let want = ["Ctrl", "+", "Shift", "+", "V", "/", "F2"];
+        let keys = "Ctrl+Shift+V / F2";
+        assert_eq!(words(|ui| keycaps(ui, keys)), want);
+        let at_the_right = |ui: &mut Ui| {
+            row(ui, "", "", |ui| keycaps(ui, keys));
+        };
+        let mut got = words(at_the_right);
+        got.retain(|w| !w.is_empty());
+        assert_eq!(got, want);
+    }
+
     fn height(add: impl Fn(&mut Ui)) -> f32 {
         let ctx = egui::Context::default();
         fonts(&ctx);
@@ -2218,7 +2294,9 @@ mod tests {
     }
 
     #[test]
-    fn row_hints_read_at_four_and_a_half_to_one_on_a_card_in_both_themes() {
+    fn row_hints_and_code_read_at_four_and_a_half_to_one_on_a_card_in_both_themes() {
+        use crate::engine::config::CodeColours;
+        use crate::engine::syntax::Part;
         for dark in [true, false] {
             let look = Look {
                 dark,
@@ -2235,6 +2313,12 @@ mod tests {
             let card = over(p.card, window);
             let c = contrast(p.faint, card);
             assert!(c >= 4.5, "dark={dark}: hint contrast {c:.2}");
+            for colours in [CodeColours::Soft, CodeColours::Bright, CodeColours::Warm] {
+                for part in [Part::Name, Part::Word, Part::Text, Part::Number] {
+                    let c = contrast(p.code(colours, part), card);
+                    assert!(c >= 4.5, "dark={dark}: {colours:?} {part:?} {c:.2}");
+                }
+            }
         }
     }
 

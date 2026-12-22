@@ -40,6 +40,9 @@ A fast, modern clipboard manager for Windows, written in Rust.
 - **Finds any emoji** – type `:` and a word, such as `:party`, or open the Emoji list, then press `Enter` to paste it.
 - **Keeps what matters** – pin clips or sort them into coloured folders.
 - **Shows only what you use** – hide categories such as Colours or Files and put the rest, folders included, in your own order.
+- **Finds text in pictures** – the words in a copied picture are read on your PC, with Windows' own text recognition, so a search finds the picture. **Copy text** in the library copies them.
+- **Quick paste** – right-click a clip and choose **Quick paste** to give it keys of its own, such as `Ctrl+Alt+1`, that paste it into any window without opening Clipboard.
+- **Colours code** – JSON, XML and program code show in colours, with three colour schemes in Settings › Appearance.
 - **Snips the screen** – drag over any part of the screen, with a magnifier for exact pixels, and the picture becomes a clip.
 - **Works on text** – change case, sort lines, tidy spaces, format JSON, or join several clips.
 - **Looks at home on Windows** – light and dark, your accent colour, and optional Acrylic or Mica glass.
@@ -66,6 +69,7 @@ A fast, modern clipboard manager for Windows, written in Rust.
 | `Ctrl+P` | Pin the clip |
 | `Ctrl+E` | Edit the clip in the library |
 | `Ctrl+Delete` | Delete the clip |
+| `Ctrl+R` | Show or hide a password or key |
 | `Ctrl+Shift+P` | Keep Clipboard open while you use other windows |
 
 ### Screen snip
@@ -123,6 +127,7 @@ Drag a category or folder in the side list, or right-click it to move or hide it
 </details>
 
 - **Incognito** – switch it on and nothing you copy is saved until you switch it off.
+- **Passwords and keys** – passwords, card numbers and API keys in a clip show as dots until you press `Ctrl+R` or **Show**. This only hides them on screen; pasting still gives the real text.
 - **Password managers** – copies they mark as private are skipped.
 - **Excluded programs** – choose programs that are never recorded.
 - **Lock and encryption** – off at first. Settings › Lock and encryption encrypts saved clips with your Windows account or with a password of your own.
