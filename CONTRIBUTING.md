@@ -33,6 +33,7 @@ Open an issue with your Windows version, the Clipboard version (Settings › Abo
 | `app/src/engine/config.rs`, `settings_file.rs` | Settings |
 | `app/src/engine/clipboard.rs`, `update.rs` | The Windows clipboard, updates |
 | `app/src/win.rs` | Windows: tray, windows, pasting, glass |
+| `app/src/ocr.rs` | Reading the words in pictures, with Windows |
 | `app/src/win/keys.rs` | Global shortcuts and the keyboard hook |
 | `app/src/snip.rs` | The screen snip |
 | `app/src/ui/` | The screens |

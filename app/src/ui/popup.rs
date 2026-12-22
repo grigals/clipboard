@@ -51,7 +51,13 @@ impl Default for Popup {
 
 /// What a key, a click or a menu asked for; done once everything is drawn.
 enum Act {
-    Use { id: i64, plain: bool, paste: bool },
+    Use {
+        id: i64,
+        plain: bool,
+        paste: bool,
+    },
+    /// Copy the words in a picture.
+    CopyWords(i64),
     Pin(i64, bool),
     Delete(i64),
     Edit(i64),
@@ -755,6 +761,9 @@ fn clip_menu(ui: &mut Ui, c: &Clip, folders: &[Folder]) -> Option<Act> {
     if ui.button("Copy only").clicked() {
         act = paste(false, false);
     }
+    if c.kind == Kind::Image && ui.button("Copy text in picture").clicked() {
+        act = Some(Act::CopyWords(c.id));
+    }
     ui.separator();
     if ui.button(if c.pinned { "Unpin" } else { "Pin" }).clicked() {
         act = Some(Act::Pin(c.id, !c.pinned));
@@ -791,6 +800,12 @@ fn perform(s: &Arc<Shared>, act: Act, pinned: bool) {
                 win::hide_popup(s, true);
             }
             win::use_clips(s, &[id], plain, paste);
+        }
+        Act::CopyWords(id) => {
+            if !pinned {
+                win::hide_popup(s, true);
+            }
+            win::copy_picture_text(s, id);
         }
         Act::Pin(id, on) => {
             s.with_store(|st| st.set_pinned(id, on));

@@ -285,6 +285,8 @@ pub struct History {
     pub keep_days: u32,
     pub text: bool,
     pub images: bool,
+    /// Read the words in new pictures, so a search finds them.
+    pub read_images: bool,
     pub files: bool,
     pub max_image_mb: u32,
 }
@@ -295,6 +297,7 @@ impl Default for History {
             keep_days: 0,
             text: true,
             images: true,
+            read_images: true,
             files: true,
             max_image_mb: 16,
         }

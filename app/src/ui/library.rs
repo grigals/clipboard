@@ -704,6 +704,9 @@ impl Library {
         if c.rich && ui.button("Copy as plain text").clicked() {
             win::use_clips(s, &[c.id], true, false);
         }
+        if c.kind == Kind::Image && ui.button("Copy text in picture").clicked() {
+            win::copy_picture_text(s, c.id);
+        }
         if ui.button(if c.pinned { "Unpin" } else { "Pin" }).clicked() {
             s.with_store(|st| st.set_pinned(c.id, !c.pinned));
         }
@@ -904,6 +907,9 @@ impl Library {
                     Kind::Image => {
                         if t::button(ui, Some(ic::DOWNLOAD), "Save picture", ButtonLook::Secondary).clicked() {
                             save_picture(s.clone(), c.id);
+                        }
+                        if t::button(ui, Some(ic::DOC), "Copy text", ButtonLook::Secondary).on_hover_text("Copies the words in this picture").clicked() {
+                            win::copy_picture_text(s, c.id);
                         }
                     }
                     Kind::Files => {
