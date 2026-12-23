@@ -8,7 +8,9 @@ use std::ptr::{null, null_mut};
 use std::sync::mpsc;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+use windows_sys::Win32::System::Threading::{
+    GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -202,6 +204,10 @@ pub fn register_keys(hwnd: HWND, s: &Shared) {
 /// taking the lone Win press as "open Start" (and a lone Alt as "open the menu bar").
 const MASK_KEY: u16 = 0xE8;
 
+/// How often the hook is set afresh. Windows removes a hook that answered too slowly a few
+/// times and tells nobody, which would leave Win+V to Windows until the next start.
+const RENEW_MS: u32 = 30_000;
+
 /// A shortcut that `RegisterHotKey` can't have, caught by the keyboard hook instead.
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Caught {
@@ -225,10 +231,24 @@ enum Verdict {
     },
 }
 
+/// A caught key that is down, so its repeats and release are swallowed too.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Held {
+    vk: u16,
+    /// Another key went down since. A keyboard only repeats the last key pressed, so if this
+    /// one goes down again it is a new press, and its release was missed.
+    passed: bool,
+}
+
+impl Held {
+    fn new(vk: u16) -> Self {
+        Self { vk, passed: false }
+    }
+}
+
 struct Catcher {
     keys: Vec<Caught>,
-    /// The caught key while it is down, so its repeats and release are swallowed too.
-    held: Option<u16>,
+    held: Option<Held>,
     hwnd: isize,
     /// The hook's thread, or 0 when no hook is set.
     thread: u32,
@@ -246,12 +266,25 @@ static CATCHER: parking_lot::Mutex<Catcher> = parking_lot::Mutex::new(Catcher {
     recorded: None,
 });
 
+/// True when this is a repeat or the release of the caught key. The release can be missed,
+/// for example when a program run as administrator comes to the front; the next press must
+/// not pass for a repeat then, or it would do nothing and Windows would open Start.
+fn still_held(held: &mut Option<Held>, vk: u16, down: bool) -> bool {
+    let Some(h) = held else { return false };
+    if h.vk != vk {
+        h.passed |= down;
+        return false;
+    }
+    let new_press = down && h.passed;
+    if !down || new_press {
+        *held = None;
+    }
+    !new_press
+}
+
 /// Decides about `vk` going down or up while exactly `mods` are held.
-fn judge(keys: &[Caught], held: &mut Option<u16>, vk: u16, down: bool, mods: u32) -> Verdict {
-    if *held == Some(vk) {
-        if !down {
-            *held = None;
-        }
+fn judge(keys: &[Caught], held: &mut Option<Held>, vk: u16, down: bool, mods: u32) -> Verdict {
+    if still_held(held, vk, down) {
         return Verdict::Swallow;
     }
     if !down {
@@ -259,7 +292,7 @@ fn judge(keys: &[Caught], held: &mut Option<u16>, vk: u16, down: bool, mods: u32
     }
     match keys.iter().find(|k| k.vk == vk && k.mods == mods) {
         Some(k) => {
-            *held = Some(vk);
+            *held = Some(Held::new(vk));
             Verdict::Fire {
                 id: k.id,
                 mask: mods & (MOD_WIN | MOD_ALT) != 0,
@@ -272,18 +305,15 @@ fn judge(keys: &[Caught], held: &mut Option<u16>, vk: u16, down: bool, mods: u32
 /// Decides about a key while a shortcut is being recorded. Win and Alt shortcuts are taken
 /// here, because Windows acts on some of them (Win+V opens its own clipboard) and moves
 /// the focus away before Settings could read them; the rest Settings reads itself.
-fn judge_recording(held: &mut Option<u16>, vk: u16, down: bool, mods: u32) -> Verdict {
-    if *held == Some(vk) {
-        if !down {
-            *held = None;
-        }
+fn judge_recording(held: &mut Option<Held>, vk: u16, down: bool, mods: u32) -> Verdict {
+    if still_held(held, vk, down) {
         return Verdict::Swallow;
     }
     let shortcut = mods & (MOD_WIN | MOD_ALT) != 0 && !is_modifier(vk) && key_name(vk).is_some();
     if !down || !shortcut {
         return Verdict::Pass;
     }
-    *held = Some(vk);
+    *held = Some(Held::new(vk));
     Verdict::Record { mask: true }
 }
 
@@ -410,16 +440,31 @@ fn start_hook() -> Option<u32> {
     std::thread::spawn(move || {
         // SAFETY: `m` outlives the calls that fill it, and the hook is removed on the thread that set it.
         unsafe {
+            // On a busy PC the hook must still answer in time, or Windows acts on the key itself.
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
             let mut m: MSG = std::mem::zeroed();
             // Makes the message queue now, so the quit message can't arrive before it exists.
             PeekMessageW(&mut m, null_mut(), WM_USER, WM_USER, PM_NOREMOVE);
-            let hook =
-                SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_hook), GetModuleHandleW(null()), 0);
+            let set =
+                || SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_hook), GetModuleHandleW(null()), 0);
+            let mut hook = set();
             let _ = tx.send((!hook.is_null()).then(|| GetCurrentThreadId()));
             if hook.is_null() {
                 return;
             }
-            while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {}
+            let timer = SetTimer(null_mut(), 0, RENEW_MS, None);
+            while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+                if m.message != WM_TIMER {
+                    continue;
+                }
+                // The new hook is set before the old one goes, so no key slips between them.
+                let new = set();
+                if !new.is_null() {
+                    UnhookWindowsHookEx(hook);
+                    hook = new;
+                }
+            }
+            KillTimer(null_mut(), timer);
             UnhookWindowsHookEx(hook);
         }
     });
@@ -468,6 +513,36 @@ mod tests {
         );
         assert_eq!(held, None);
         assert_eq!(judge(&keys, &mut held, 0x56, true, MOD_WIN), fire);
+    }
+
+    #[test]
+    fn a_caught_shortcut_fires_again_after_its_release_was_missed() {
+        let mut held = None;
+        let keys = [WIN_V];
+        let fire = Verdict::Fire { id: 1, mask: true };
+        assert_eq!(judge(&keys, &mut held, 0x56, true, MOD_WIN), fire);
+        // V's release never arrives; then Win+V is pressed again.
+        assert_eq!(judge(&keys, &mut held, VK_LWIN, false, 0), Verdict::Pass);
+        assert_eq!(judge(&keys, &mut held, VK_LWIN, true, 0), Verdict::Pass);
+        assert_eq!(judge(&keys, &mut held, 0x56, true, MOD_WIN), fire);
+        assert_eq!(
+            judge(&keys, &mut held, 0x56, true, MOD_WIN),
+            Verdict::Swallow
+        );
+        assert_eq!(
+            judge(&keys, &mut held, 0x56, false, MOD_WIN),
+            Verdict::Swallow
+        );
+        assert_eq!(held, None);
+    }
+
+    #[test]
+    fn a_plain_letter_is_typed_after_a_missed_release() {
+        let mut held = None;
+        judge(&[WIN_V], &mut held, 0x56, true, MOD_WIN);
+        judge(&[WIN_V], &mut held, 0x43, true, 0);
+        assert_eq!(judge(&[WIN_V], &mut held, 0x56, true, 0), Verdict::Pass);
+        assert_eq!(judge(&[WIN_V], &mut held, 0x56, false, 0), Verdict::Pass);
     }
 
     #[test]

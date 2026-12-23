@@ -80,7 +80,7 @@ Choose **Screen snip** in the tray icon's menu or the library's More menu, or gi
 
 Press `Win+.` anywhere to open Clipboard on its Emoji list, in place of Windows' own emoji panel. Or type `:` in Clipboard's search box, or press `Tab` until the Emoji list opens, to search every emoji by name or keyword. Arrow keys move around the grid, `Enter` pastes, `Ctrl+Enter` only copies, and `Ctrl+T` changes the skin tone. Recently used emoji come first, except in incognito.
 
-While Clipboard runs, `Ctrl+Shift+V` opens it in every program, including those that use these keys for plain-text paste. Choose other keys in Settings › Shortcuts, or add more: up to eight shortcuts can open Clipboard, so `Ctrl+Shift+V` and `Win+V` can both work. Keys Windows keeps for itself, such as `Win+V`, work too, without changing any Windows setting. Settings warns when a shortcut repeats another or can't be used because another program holds it.
+While Clipboard runs, `Ctrl+Shift+V` opens it in every program, including those that use these keys for plain-text paste. Choose other keys in Settings › Shortcuts, or add more: up to eight shortcuts can open Clipboard, so `Ctrl+Shift+V` and `Win+V` can both work. Keys Windows keeps for itself, such as `Win+V`, work too, without changing any Windows setting, except while a program run as administrator is in front: Windows then keeps them. Settings warns when a shortcut repeats another or can't be used because another program holds it.
 
 In `settings.json`, `shortcuts.popup` is a list, such as `["Ctrl+Shift+V", "Win+V"]`; a single string from an older version still works.
 
