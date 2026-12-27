@@ -768,8 +768,8 @@ impl Settings {
             if let UpdateState::Available(r) | UpdateState::Ready(r, _) = &state {
                 if !r.notes.trim().is_empty() {
                     ui.add_space(8.0);
-                    let notes: String = r.notes.chars().take(1500).collect();
-                    ui.label(RichText::new(notes).font(t::body(p, -1.0)).color(p.dim));
+                    t::notes::show(ui, &r.notes);
+                    ui.add_space(4.0);
                 }
                 if ui.link("See it on GitHub").clicked() {
                     win::open(&r.page);

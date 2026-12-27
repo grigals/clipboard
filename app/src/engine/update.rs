@@ -165,6 +165,25 @@ pub fn newest(json: &str, current: &str, pre: bool, repo: &str) -> Result<Option
     Ok(best.map(|b| b.1))
 }
 
+/// Shows an invented update, for a picture of the update card.
+pub fn show_demo(s: &Shared) {
+    let notes = "## What's Changed\n\
+        * **Quick paste:** give a clip keys of its own, such as `Ctrl+Alt+1`, and paste it \
+        in any program without opening the list first by @someone in https://github.com/someone/app/pull/1\n\
+        * Search inside pictures by @someone in https://github.com/someone/app/pull/2\n\
+        * Release v99.0.0 by @someone in https://github.com/someone/app/pull/3\n\n\
+        **Full Changelog**: https://github.com/someone/app/compare/v98.0.0...v99.0.0";
+    *s.update.lock() = UpdateState::Available(Release {
+        version: "99.0.0".into(),
+        notes: notes.into(),
+        page: String::new(),
+        url: String::new(),
+        size: 0,
+        sha256: None,
+        can_install: true,
+    });
+}
+
 fn set(s: &Shared, u: UpdateState) {
     *s.update.lock() = u;
     s.repaint_all();
