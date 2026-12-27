@@ -7,6 +7,7 @@
 pub mod code;
 pub mod emoji;
 pub mod library;
+pub mod notes;
 pub mod popup;
 pub mod settings;
 #[cfg(feature = "installer")]

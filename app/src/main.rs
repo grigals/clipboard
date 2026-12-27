@@ -419,6 +419,9 @@ impl App {
                 }
             }
             lib.show_dialog(&s, &a.dialog);
+            if a.dialog == "update" {
+                update::show_demo(&s);
+            }
         } else {
             let main = win::own_window("Clipboard");
             s.main_hwnd.store(main, SeqCst);
