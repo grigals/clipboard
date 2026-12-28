@@ -238,10 +238,7 @@ impl Library {
             if t::incognito_tip(row, incognito).clicked() {
                 s.change_cfg(|c| c.privacy.incognito = !incognito);
             }
-            let waiting = matches!(
-                *s.update.lock(),
-                UpdateState::Available(_) | UpdateState::Ready(..)
-            );
+            let waiting = matches!(*s.update.lock(), UpdateState::Available(_));
             let resp = t::nav(ui, ic::SETTINGS, "Settings", None, false, None);
             let resp = t::nav_tip(resp, "Settings (Ctrl+,)", None);
             if waiting {
