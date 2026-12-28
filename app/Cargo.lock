@@ -2204,7 +2204,7 @@ dependencies = [
 
 [[package]]
 name = "paste-history"
-version = "0.9.2"
+version = "0.9.3"
 dependencies = [
  "argon2",
  "chacha20poly1305",

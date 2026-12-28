@@ -24,7 +24,7 @@ pub enum UpdateState {
     UpToDate,
     Available(Release),
     Downloading(Release, f32),
-    Ready(Release, PathBuf),
+    Installing(Release),
     Failed(String),
 }
 
@@ -207,7 +207,7 @@ pub fn check(s: &Arc<Shared>, by_hand: bool) {
         let mut u = s.update.lock();
         if matches!(
             *u,
-            UpdateState::Checking | UpdateState::Downloading(..) | UpdateState::Ready(..)
+            UpdateState::Checking | UpdateState::Downloading(..) | UpdateState::Installing(_)
         ) {
             return;
         }
@@ -273,7 +273,8 @@ pub fn sha256_of(path: &Path) -> std::io::Result<String> {
 const NOT_HOME: &str =
     "Only Clipboard's own releases install automatically. Download this one from GitHub instead.";
 
-pub fn download(s: &Arc<Shared>) {
+/// Downloads the offered version, checks it and installs it, all from one click.
+pub fn download_and_install(s: &Arc<Shared>) {
     let rel = match &*s.update.lock() {
         UpdateState::Available(r) => r.clone(),
         _ => return,
@@ -288,9 +289,14 @@ pub fn download(s: &Arc<Shared>) {
     }
     set(s, UpdateState::Downloading(rel.clone(), 0.0));
     let s = s.clone();
-    std::thread::spawn(move || match fetch(&s, &rel) {
-        Ok(p) => set(&s, UpdateState::Ready(rel, p)),
-        Err(e) => set(&s, UpdateState::Failed(e)),
+    std::thread::spawn(move || {
+        let done = fetch(&s, &rel).and_then(|path| {
+            set(&s, UpdateState::Installing(rel.clone()));
+            install(&s, &rel, &path)
+        });
+        if let Err(e) = done {
+            set(&s, UpdateState::Failed(e));
+        }
     });
 }
 
@@ -337,33 +343,17 @@ fn fetch(s: &Arc<Shared>, rel: &Release) -> Result<PathBuf, String> {
 }
 
 /// Starts the downloaded setup, which waits for this program to close.
-pub fn install(s: &Arc<Shared>) {
-    let (rel, path) = match &*s.update.lock() {
-        UpdateState::Ready(r, p) => (r.clone(), p.clone()),
-        _ => return,
-    };
-    if !rel.can_install {
-        set(s, UpdateState::Failed(NOT_HOME.into()));
-        return;
-    }
+fn install(s: &Shared, rel: &Release, path: &Path) -> Result<(), String> {
     // The file may have been swapped since it was downloaded.
-    if sha256_of(&path).ok() != rel.sha256 {
-        set(
-            s,
-            UpdateState::Failed("The downloaded file changed. Please download it again.".into()),
-        );
-        return;
+    if sha256_of(path).ok() != rel.sha256 {
+        return Err("The downloaded file changed. Please try again.".into());
     }
-    match std::process::Command::new(&path)
+    std::process::Command::new(path)
         .args(["--install", "--silent"])
         .spawn()
-    {
-        Ok(_) => crate::win::quit(s),
-        Err(e) => set(
-            s,
-            UpdateState::Failed(format!("Couldn't start the update: {e}")),
-        ),
-    }
+        .map_err(|e| format!("Couldn't start the update: {e}"))?;
+    crate::win::quit(s);
+    Ok(())
 }
 
 #[cfg(test)]
