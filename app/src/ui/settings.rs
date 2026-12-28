@@ -733,20 +733,15 @@ impl Settings {
                         }
                     }
                     UpdateState::Available(_) => {
-                        if t::button(ui, Some(ic::DOWNLOAD), "Download", ButtonLook::Primary)
+                        if t::button(ui, Some(ic::DOWNLOAD), "Update now", ButtonLook::Primary)
                             .clicked()
                         {
-                            update::download(s);
+                            update::download_and_install(s);
                         }
                     }
-                    UpdateState::Ready(..) => {
-                        if t::button(ui, Some(ic::SYNC), "Install now", ButtonLook::Primary)
-                            .clicked()
-                        {
-                            update::install(s);
-                        }
-                    }
-                    UpdateState::Checking | UpdateState::Downloading(..) => {}
+                    UpdateState::Checking
+                    | UpdateState::Downloading(..)
+                    | UpdateState::Installing(_) => {}
                     UpdateState::Failed(_) => {
                         if t::button(ui, Some(ic::SYNC), "Try again", ButtonLook::Primary).clicked()
                         {
@@ -765,7 +760,7 @@ impl Settings {
                 ui.add_space(6.0);
                 t::progress(ui, *k);
             }
-            if let UpdateState::Available(r) | UpdateState::Ready(r, _) = &state {
+            if let UpdateState::Available(r) = &state {
                 if !r.notes.trim().is_empty() {
                     ui.add_space(8.0);
                     t::notes::show(ui, &r.notes);
@@ -855,13 +850,16 @@ fn medal(state: &UpdateState) -> (char, Color32) {
     let p = &Pal::now();
     match state {
         UpdateState::UpToDate => (ic::CHECK, p.ok),
-        UpdateState::Available(_) | UpdateState::Downloading(..) | UpdateState::Ready(..) => {
+        UpdateState::Available(_) | UpdateState::Downloading(..) | UpdateState::Installing(_) => {
             (ic::DOWNLOAD, p.accent)
         }
         UpdateState::Failed(_) => (ic::WARN, p.warn),
         UpdateState::Idle | UpdateState::Checking => (ic::SYNC, p.dim),
     }
 }
+
+/// Said while an update runs, as the program closes by itself when the download is done.
+const REOPENS: &str = "Clipboard closes and opens again; your clips stay";
 
 /// The two lines of the update card: what is going on, and a little more about it.
 fn update_words(state: &UpdateState, checked_at: i64) -> (String, String) {
@@ -883,12 +881,9 @@ fn update_words(state: &UpdateState, checked_at: i64) -> (String, String) {
         ),
         UpdateState::Downloading(r, k) => (
             format!("Downloading {}", r.version),
-            format!("{:.0} %", k * 100.0),
+            format!("{:.0} % · {REOPENS}", k * 100.0),
         ),
-        UpdateState::Ready(r, _) => (
-            format!("{} is ready", r.version),
-            "Clipboard closes and opens again; your clips stay".into(),
-        ),
+        UpdateState::Installing(r) => (format!("Installing {}", r.version), REOPENS.into()),
         UpdateState::Failed(e) => ("That didn't work".into(), e.clone()),
     }
 }
@@ -1859,9 +1854,11 @@ mod tests {
             "Downloading 0.7.0"
         );
         assert_eq!(
-            words(UpdateState::Ready(release("0.7.0"), Default::default())),
-            "0.7.0 is ready"
+            words(UpdateState::Installing(release("0.7.0"))),
+            "Installing 0.7.0"
         );
+        let (_, sub) = update_words(&UpdateState::Downloading(release("0.7.0"), 0.5), 0);
+        assert_eq!(sub, format!("50 % · {REOPENS}"));
         let (title, sub) = update_words(&UpdateState::Failed("No network".into()), 0);
         assert_eq!(
             (title.as_str(), sub.as_str()),
